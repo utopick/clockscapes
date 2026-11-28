@@ -65060,7 +65060,9 @@ DMMDAAzDBAAM2wBBvS0LFoA7R+xRuD7sUbg+oozWkjgeCABQIAk=
         if (!span || y < col.roof[x] || y >= col.G) return false;
         // the note: where the building's middle is across all the clocks
         const mid = cr.left + ((span[0] + span[1] + 1) / 2) * col.P;
-        if (!music.songs.at(-1).tap((mid - all.left) / all.width, 1 - (ev.clientY - all.top) / all.height)) return false;
+        // the loudness: how high on the building (its foot mid-loud, its roof loud), as buildings stand low
+        const up = (col.G - y) / Math.max(1, col.G - col.roof[x]);
+        if (!music.songs.at(-1).tap((mid - all.left) / all.width, 0.5 + 0.5 * up)) return false;
         col.glows = [...(col.glows || []), { a: span[0], b: span[1], t0: performance.now() }];
         return true;
       }

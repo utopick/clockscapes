@@ -540,15 +540,43 @@
       }
       .mknob {
         min-width: 0;
-        display: grid;
-        grid-template-columns: auto 1fr;
+        display: flex;
+        flex-direction: column;
         align-items: center;
-        column-gap: 6px;
-        padding: 4px 8px 2px;
+        padding: 4px 6px;
         background: rgba(255, 255, 255, 0.06);
         border: 1px solid rgba(255, 255, 255, 0.18);
         border-radius: 6px;
         cursor: ns-resize;
+        touch-action: none;
+        user-select: none;
+      }
+      .mknob svg {
+        width: 52px;
+        height: 52px;
+      }
+      .mknob circle {
+        fill: none;
+        stroke-width: 6;
+        stroke-linecap: round;
+      }
+      .mknob .track {
+        stroke: rgba(255, 255, 255, 0.15);
+        stroke-dasharray: 113 151;
+      }
+      .mknob .arc {
+        stroke: #ffd27a;
+      }
+      .mknob.auto .arc {
+        stroke: transparent;
+      }
+      .mknob .tick {
+        stroke: #e8ecff;
+        stroke-width: 3;
+        stroke-linecap: round;
+      }
+      .mknob:focus-visible {
+        outline: 2px solid #ffd27a;
       }
       .mknob i {
         font-style: normal;
@@ -559,7 +587,6 @@
         opacity: 0.7;
       }
       .mknob b {
-        justify-self: end;
         font: 800 12px ui-monospace, monospace;
         color: #ffd27a;
         white-space: nowrap;
@@ -567,13 +594,14 @@
       .mknob.auto b {
         opacity: 0.6;
       }
-      .mknob input,
       .mknob select {
-        grid-column: 1 / -1;
         width: 100%;
         min-width: 0;
-        height: 20px;
-        margin: 2px 0;
+        margin: auto 0;
+        font: 13px system-ui;
+        color: #e8ecff;
+        background: #0d1030;
+        border: 1px solid rgba(255, 255, 255, 0.3);
       }
       .mrec {
         display: grid;
@@ -62360,9 +62388,13 @@ DMMDAAzDBAAM2wBBvS0LFoA7R+xRuD7sUbg+oozWkjgeCABQIAk=
       // the music's controls drawn into box (the panel or the Music settings); every copy follows every change
       const musicViews = new Set();
       function musicControls(box) {
-        const card = ([key, label, min, max, step, def]) =>
-          `<label class="mknob" data-k="${key}" title="${label}: drag to change, double-tap to put back${def == null ? " on auto" : ""}">
-            <i>${label}</i><b></b><input type="range" min="${min}" max="${max}" step="${step}"></label>`;
+        // a dial: a 270-degree track, the value's arc and a pointer (drawn by show)
+        const card = ([key, label, , , , def]) =>
+          `<div class="mknob" data-k="${key}" role="slider" tabindex="0" aria-label="${label}"
+            title="${label}: drag up or down, double-tap to put back${def == null ? " on auto" : ""}"><i>${label}</i>
+            <svg viewBox="0 0 64 64"><circle cx="32" cy="32" r="24" class="track" transform="rotate(135 32 32)"/>
+            <circle cx="32" cy="32" r="24" class="arc" transform="rotate(135 32 32)"/>
+            <line x1="32" y1="32" x2="32" y2="12" class="tick"/></svg><b></b></div>`;
         const head = (text, note) => `<p class="mhead"><b>${text}</b> <small>${note}</small></p>`;
         box.innerHTML =
           `<label class="mrow">Instruments <select data-m="lset">
@@ -62386,10 +62418,13 @@ DMMDAAzDBAAM2wBBvS0LFoA7R+xRuD7sUbg+oozWkjgeCABQIAk=
           for (const el of all(".mknob[data-k]")) {
             const def = KNOBS.find((k) => k[0] === el.dataset.k),
               v = knob(def[0]),
-              input = el.querySelector("input");
-            if (v != null) input.value = v;
+              f = v == null ? 0.5 : (v - def[2]) / (def[3] - def[2]),
+              text = v == null ? "auto" : `${v}${def[6] ? " " + def[6] : ""}`;
+            el.querySelector(".arc").style.strokeDasharray = `${113 * f} 151`;
+            el.querySelector(".tick").setAttribute("transform", `rotate(${-135 + 270 * f} 32 32)`);
             el.classList.toggle("auto", v == null);
-            el.querySelector("b").textContent = v == null ? "auto" : `${v}${def[6] ? " " + def[6] : ""}`;
+            el.querySelector("b").textContent = text;
+            el.setAttribute("aria-valuetext", text);
           }
         };
         musicViews.add(show);
@@ -62409,6 +62444,35 @@ DMMDAAzDBAAM2wBBvS0LFoA7R+xRuD7sUbg+oozWkjgeCABQIAk=
           else if (el.dataset.lounge) musicKnobs[el.dataset.lounge] = el.value;
           else if (k) musicKnobs[k] = +el.value;
           changed();
+        };
+        // turning a dial: up or right turns it up, 160 pixels from end to end; arrow keys a step at a time
+        const turn = (el, v) => {
+          const [key, , min, max, step] = KNOBS.find((k) => k[0] === el.dataset.k);
+          musicKnobs[key] = +clamp(Math.round(v / step) * step, min, max).toFixed(3);
+          changed();
+        };
+        const from = (el) => {
+          const def = KNOBS.find((k) => k[0] === el.dataset.k);
+          return [knob(def[0]) ?? (def[2] + def[3]) / 2, def[3] - def[2], def[4]];
+        };
+        box.onpointerdown = (ev) => {
+          const el = ev.target.closest(".mknob[data-k]");
+          if (!el) return;
+          const [v0, range] = from(el),
+            y0 = ev.clientY;
+          el.setPointerCapture(ev.pointerId);
+          el.onpointermove = (e) => turn(el, v0 + ((y0 - e.clientY) / 160) * range);
+          el.onpointerup = el.onpointercancel = () => (el.onpointermove = null);
+          ev.preventDefault();
+        };
+        box.onkeydown = (ev) => {
+          const el = ev.target.closest?.(".mknob[data-k]"),
+            dir = { ArrowUp: 1, ArrowRight: 1, ArrowDown: -1, ArrowLeft: -1 }[ev.key];
+          if (!el || !dir) return;
+          const [v, , step] = from(el);
+          turn(el, v + dir * step);
+          ev.preventDefault();
+          ev.stopPropagation();
         };
         box.ondblclick = (ev) => {
           const k = ev.target.closest(".mknob[data-k]")?.dataset.k;
@@ -63457,8 +63521,9 @@ DMMDAAzDBAAM2wBBvS0LFoA7R+xRuD7sUbg+oozWkjgeCABQIAk=
               this.figures.push({ name, pts, lines: lines.split(" ").map((l) => l.split("-").map(Number)) });
             }
           }
-          // Each constellation's name goes under it, or over it when the scene is in the way below; it must
-          // stay under the clock's text and clear of the scene (nothing drawn in that box), or only the lines show.
+          // Each constellation's name goes under it, or over it when the scene is in the way below, or (a figure up
+          // by the clock's text) on the first clear row under the text; it must stay under the clock's text and
+          // clear of the scene (nothing drawn in that box), or only the lines show.
           for (const f of this.figures) {
             const w = wordWidth(f.name, 1),
               cx = f.pts.reduce((a, p) => a + p[0], 0) / f.pts.length,
@@ -63470,7 +63535,10 @@ DMMDAAzDBAAM2wBBvS0LFoA7R+xRuD7sUbg+oozWkjgeCABQIAk=
                   for (let xx = x - 1; xx <= x + w; xx++) if (px[(yy * W + xx) * 4 + 3]) return false;
                 return true;
               },
-              y = [Math.max(...ys) + 4, Math.min(...ys) - 8].find(clear);
+              under = Math.max(...ys) + 4,
+              // a figure high in the sky, its name in the text: the first clear row under the text instead
+              lower = Array.from({ length: 31 }, (_, i) => Math.max(T, under) + i).filter((yy) => yy - under <= 30),
+              y = [under, Math.min(...ys) - 8, ...lower].find(clear);
             f.label = y === undefined ? null : { x, y };
           }
           for (const w of e.windows) {

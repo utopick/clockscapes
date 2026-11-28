@@ -24777,6 +24777,9 @@ DMMDAAzDBAAM2wBBvS0LFoA7R+xRuD7sUbg+oozWkjgeCABQIAk=
           `<div id="mpKick"><p style="margin:10px 0 2px"><b>Kick drum</b> <small>(from the next song)</small></p>` +
           KICK_KNOBS.map(row).join("") +
           `</div><div id="mpLounge"><p style="margin:10px 0 2px"><b>Lo-fi Lounge</b> <small>(from the next song)</small></p>` +
+          LOUNGE_PARTS.map(([key, label, , list]) =>
+            `<label style="display:block;margin:6px 0">${label} <select data-lounge="${key}">${list
+              .map(([v, name]) => `<option value="${v}">${name}</option>`).join("")}</select></label>`).join("") +
           LOUNGE_KNOBS.map(row).join("") +
           `</div><div id="mpOwn"><p style="margin:10px 0 2px"><b>Recorded instruments</b> <small>(from the next song)</small></p>
           <p style="margin:2px 0"><button id="mpAll">ALL</button> <button id="mpNone">NONE</button></p>
@@ -24800,6 +24803,7 @@ DMMDAAzDBAAM2wBBvS0LFoA7R+xRuD7sUbg+oozWkjgeCABQIAk=
           $("#mpOwn").hidden = e !== "clockscapes";
           $("#mpLounge").hidden = e !== "lounge";
           $("#mpKick").hidden = e === "simirythm";
+          for (const el of box.querySelectorAll("[data-lounge]")) el.value = loungePart(el.dataset.lounge);
           $("#mpStyle").value = styles.includes(simiStyle()) ? simiStyle() : "region";
           for (const el of box.querySelectorAll("[data-rec]"))
             el.checked = recordedPick().includes(el.dataset.rec);
@@ -24829,6 +24833,7 @@ DMMDAAzDBAAM2wBBvS0LFoA7R+xRuD7sUbg+oozWkjgeCABQIAk=
             musicKnobs.engine = el.value;
             if (musicOn()) musicPlay(false), setTimeout(() => musicPlay(true), 2100);
           } else if (id === "mpStyle") musicKnobs.style = el.value;
+          else if (el.dataset.lounge) musicKnobs[el.dataset.lounge] = el.value;
           else if (el.dataset.rec)
             recorded([...box.querySelectorAll("[data-rec]")].filter((c) => c.checked).map((c) => c.dataset.rec));
           else if (id.startsWith("mpK-")) musicKnobs[id.slice(4)] = +el.value;
@@ -24973,10 +24978,37 @@ DMMDAAzDBAAM2wBBvS0LFoA7R+xRuD7sUbg+oozWkjgeCABQIAk=
       // Lo-fi Lounge (TP/lofi-lounge) as a song: its music writer (script#lounge) bar by bar, played like its page
       // plays it (a synthesized Rhodes and kick, the recorded bass, vibes and drums, a tape of saturation, a warmth
       // filter, wow and flutter and a glue compressor, with vinyl crackle and rain), here with this page's samples
-      // (11 kHz mu-law; the ghost notes are a soft snare) and one pass of its form (intro A B A break B) a song.
+      // own recordings (lounge/samples, a copy of its samples folder, fetched when it first plays and then kept
+      // by the service worker; this page's 11 kHz ones while they load or if they can't) and one pass of its form
+      // (intro A B A break B) a song.
       // The night and the rain make it minor, the weather sets its rain. Browser only, like simirythm.
       const LOUNGE_ENGINE = { lounge: true };
       const loungeBufs = new WeakMap();
+      // a set of the Lounge's recordings: [{ note, layer, buf }], decoded once
+      const loungeSets = new Map();
+      let loungeIdx = null;
+      function loungeSet(name) {
+        if (!loungeSets.has(name)) {
+          loungeIdx ??= fetch("lounge/samples/samples.json").then((r) => (r.ok ? r.json() : Promise.reject(r.status)));
+          const job = loungeIdx.then((idx) =>
+            Promise.all(idx[name].zones.map(async ([note, layer, file]) => {
+              const bytes = await (await fetch("lounge/samples/" + file)).arrayBuffer();
+              return { note, layer, buf: await audioCtx.decodeAudioData(bytes) };
+            })));
+          loungeSets.set(name, job);
+          job.catch(() => loungeSets.delete(name)); // tried again with the next song
+        }
+        return loungeSets.get(name);
+      }
+      const LOUNGE_PARTS = [ // the Lounge's menus: [knob, label, default, choices as [value, name]]
+        ["lkeys", "Keys", "rhodes", [["rhodes", "Rhodes"], ["epiano", "FM piano"], ["piano", "piano"]]],
+        ["llead", "Melody", "vibes", [["vibes", "vibes"], ["piano", "piano"], ["nylon", "guitar"], ["rhodes", "Rhodes"]]],
+        ["lbass", "Bass", "bass", [["bass", "electric"], ["upright", "upright"]]],
+      ];
+      const loungePart = (key) => {
+        const [, , def, list] = LOUNGE_PARTS.find((p) => p[0] === key);
+        return list.some(([v]) => v === musicKnobs[key]) ? musicKnobs[key] : def;
+      };
       class LoungeSong {
         constructor(seed, mood, fade) {
           const ctx = audioCtx,
@@ -24992,15 +25024,27 @@ DMMDAAzDBAAM2wBBvS0LFoA7R+xRuD7sUbg+oozWkjgeCABQIAk=
           this.n = this.step = 0;
           this.prev = null;
           this.nodes = [];
+          this.parts = { keys: loungePart("lkeys"), lead: loungePart("llead"), bass: loungePart("lbass") };
+          this.sets = {};
           const v = this.v,
             now = ctx.currentTime + 0.1;
-          this.next = now;
-          this.end = this.stopAt = now + (this.bars * 16 * 60) / v.tempo / 4;
           // parts -> tape (saturation, warmth, low cut, wow and flutter) -> glue compressor -> the song's fade
           this.out = g(0);
-          this.out.gain.setValueAtTime(0, now);
-          this.out.gain.linearRampToValueAtTime(0.5, now + fade); // as loud as Clockscapes' engine (measured)
           this.out.connect(musicIn());
+          // it starts when its recordings are in (at once once they have loaded): musicTick waits for its end
+          this.end = this.stopAt = Infinity;
+          const sets = [this.parts.keys, this.parts.lead, this.parts.bass, "hat", "openhat", "snare", "ghost", "shaker"];
+          Promise.all(sets.filter((n) => n !== "rhodes").map((n) =>
+            loungeSet(n).then((z) => (this.sets[n] = z), () => {}))).then(() => {
+            if (this.gone || this.stopAt < Infinity) return; // stopped or replaced while it loaded
+            const at = Math.max(now, ctx.currentTime + 0.05);
+            this.next = at;
+            this.end = this.stopAt = at + (this.bars * 16 * 60) / v.tempo / 4;
+            this.out.gain.setValueAtTime(0, at);
+            this.out.gain.linearRampToValueAtTime(0.42, at + fade); // as loud as Clockscapes' engine (measured)
+            this.ready = true;
+            this.schedule(ctx.currentTime + lookahead());
+          });
           const comp = new DynamicsCompressorNode(ctx, { threshold: -18, ratio: 3, attack: 0.01, release: 0.25 }),
             sat = new WaveShaperNode(ctx, { curve: LoungeSong.sat(1 + v.warmth * 2.5) }),
             lp = bq("lowpass", 900 + 15000 * Math.pow(1 - v.warmth, 2.2), 0.5),
@@ -25088,6 +25132,27 @@ DMMDAAzDBAAM2wBBvS0LFoA7R+xRuD7sUbg+oozWkjgeCABQIAk=
         }
         // one of this page's recorded notes (script#lofi-samples), nearest the note; drums play at their own pitch
         sample(set, note, vel, t, dur, out, rel) {
+          const zones = this.sets[set];
+          if (zones?.length) { // the Lounge's own: the layer by velocity, a drum's take at random
+            const layers = Math.max(...zones.map((x) => x.layer)) + 1,
+              layer = Math.min(layers - 1, Math.floor(vel * layers * 1.1)),
+              cands = zones.filter((x) => x.layer === layer),
+              best = note == null
+                ? cands[Math.floor(Math.random() * cands.length)]
+                : cands.reduce((x, y) => (Math.abs(y.note - note) < Math.abs(x.note - note) ? y : x), cands[0]);
+            if (!best) return;
+            const s = new AudioBufferSourceNode(audioCtx, { buffer: best.buf, playbackRate: note == null ? 1 : 2 ** ((note - best.note) / 12) }),
+              g = new GainNode(audioCtx, { gain: 0 });
+            g.gain.setValueAtTime(vel, t);
+            g.gain.setTargetAtTime(0, t + dur, rel / 3);
+            s.connect(g).connect(out);
+            s.start(t);
+            s.stop(t + dur + rel * 2);
+            return;
+          }
+          // else this page's 11 kHz recordings (no ghost notes there: a soft snare; the guitar is "spanish")
+          if (set === "ghost") (set = "snare"), (vel *= 0.5);
+          if (set === "nylon") set = "spanish";
           const notes = LOFI.samples()[set];
           if (!notes?.length) return;
           const near = (x, y) => (Math.abs(y[0] - note) < Math.abs(x[0] - note) ? y : x),
@@ -25149,13 +25214,17 @@ DMMDAAzDBAAM2wBBvS0LFoA7R+xRuD7sUbg+oozWkjgeCABQIAk=
         }
         play(ev, t, stepDur) {
           const dur = ev.dur * stepDur;
-          if (ev.part === "keys") this.rhodes(ev.note, ev.vel, t, dur, this.keys);
-          else if (ev.part === "bass") this.sample("bass", ev.note, ev.vel, t, dur, this.bass, 0.08);
-          else if (ev.part === "lead") this.sample("vibes", ev.note, ev.vel, t, dur, this.lead, 0.5);
+          const { keys, lead, bass } = this.parts;
+          if (ev.part === "keys")
+            keys === "rhodes" ? this.rhodes(ev.note, ev.vel, t, dur, this.keys) : this.sample(keys, ev.note, ev.vel, t, dur, this.keys, 0.4);
+          else if (ev.part === "bass") this.sample(bass, ev.note, ev.vel, t, dur, this.bass, 0.08);
+          else if (ev.part === "lead")
+            lead === "rhodes" ? this.rhodes(ev.note, ev.vel, t, dur, this.lead) : this.sample(lead, ev.note, ev.vel, t, dur, this.lead, 0.5);
           else if (ev.part === "kick") this.kick(ev.vel, t);
-          else this.sample(ev.part === "ghost" ? "snare" : ev.part, null, ev.part === "ghost" ? ev.vel * 0.5 : ev.vel, t, dur, this.drums, 0.06);
+          else this.sample(ev.part, null, ev.vel, t, dur, this.drums, 0.06);
         }
         schedule(until) {
+          if (!this.ready) return;
           const v = this.v;
           while (this.next < until && this.n < this.bars) {
             const stepDur = 60 / v.tempo / 4;
@@ -25189,6 +25258,7 @@ DMMDAAzDBAAM2wBBvS0LFoA7R+xRuD7sUbg+oozWkjgeCABQIAk=
           this.stopAt = Math.min(this.stopAt, at + secs);
         }
         dispose() {
+          this.gone = true;
           for (const n of this.nodes) n.stop();
           this.out.disconnect();
         }

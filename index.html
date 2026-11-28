@@ -61987,18 +61987,142 @@
         victorian: { classical: 0.5, tavern: 0.2, lofi: 0.3 },
         dungeon: { tavern: 0.5, synth: 0.5 },
       };
-      // simirythm's controls (src/simi.h's NCONTROL numbers, -1 for "as the cards have it") from a mood
+      // The hidden music panel (the M key with ?simi): knobs for the tone, which change the song playing at once,
+      // and for how the next songs are written. A knob on auto keeps what the clock's mood or the cards give.
+      // They are kept in localStorage, and COPY puts them on the clipboard to send.
+      const SIMI_KNOBS = [
+        // [key, label, min, max, step, default, live]
+        ["lowcut", "Low cut (Hz)", 20, 200, 1, 45, true],
+        ["bass", "Bass (dB)", -18, 6, 0.5, -8, true],
+        ["treble", "Treble (dB)", -12, 12, 0.5, 0, true],
+        ["gain", "Loudness (dB)", -12, 12, 0.5, 0, true],
+        ["energy", "Energy", 0, 1, 0.01, null],
+        ["valence", "Sad to happy", 0, 1, 0.01, null],
+        ["dark", "Dark", 0, 1, 0.01, null],
+        ["ambient", "Ambient", 0, 1, 0.01, null],
+        ["reverb", "Space", 0, 1, 0.01, null],
+        ["lofi", "Tape", 0, 1, 0.01, null],
+        ["grit", "Grit", 0, 1, 0.01, null],
+        ["bright", "Brightness", 0, 1, 0.01, null],
+        ["swing", "Swing", 0, 0.5, 0.01, null],
+        ["density", "Busy lead", 0, 1, 0.01, null],
+        ["bpm", "Tempo", 50, 140, 1, null],
+        ["variation", "Variation", 0, 1, 0.01, 0.4],
+      ];
+      const simiKnobs = (() => {
+        try {
+          const k = JSON.parse(localStorage.getItem("clockscapes.simiKnobs")) || {};
+          return typeof k === "object" ? k : {};
+        } catch {
+          return {};
+        }
+      })();
+      const knob = (key) => {
+        const v = simiKnobs[key],
+          def = SIMI_KNOBS.find((k) => k[0] === key);
+        return typeof v === "number" && isFinite(v) ? clamp(v, def[2], def[3]) : def[5];
+      };
+      // the tone, shared by every simirythm song: a high-pass, a bass shelf (simirythm's lo-fi matches records
+      // with most of their power under 60 Hz, which rattles phone and laptop speakers), a treble shelf, a gain
+      function simiEq() {
+        if (!simi.eq) {
+          const hp = new BiquadFilterNode(audioCtx, { type: "highpass", Q: 0.7 }),
+            low = new BiquadFilterNode(audioCtx, { type: "lowshelf", frequency: 120 }),
+            high = new BiquadFilterNode(audioCtx, { type: "highshelf", frequency: 3000 }),
+            gain = audioCtx.createGain();
+          hp.connect(low).connect(high).connect(gain).connect(music.bus);
+          simi.eq = { hp, low, high, gain };
+        }
+        const { hp, low, high, gain } = simi.eq,
+          at = audioCtx.currentTime;
+        hp.frequency.setTargetAtTime(knob("lowcut"), at, 0.05);
+        low.gain.setTargetAtTime(knob("bass"), at, 0.05);
+        high.gain.setTargetAtTime(knob("treble"), at, 0.05);
+        gain.gain.setTargetAtTime(10 ** (knob("gain") / 20), at, 0.05);
+        return hp;
+      }
+      function simiPanel() {
+        let box = $("#simiPanel");
+        if (box) return void box.remove();
+        box = document.createElement("div");
+        box.id = "simiPanel";
+        box.style.cssText =
+          "position:fixed;right:12px;top:12px;z-index:99;width:300px;max-height:calc(100vh - 24px);overflow:auto;" +
+          "background:rgba(14,16,24,.92);color:#eee;font:13px system-ui;padding:12px;border-radius:10px";
+        const styles = ["region", ...SIMI_STYLES];
+        box.innerHTML =
+          `<b>simirythm music</b> <small>(M closes)</small>
+          <label style="display:block;margin:8px 0">Style <select id="simiStyle">${styles
+            .map((st) => `<option value="${st}">${st === "region" ? "by the city's region" : st}</option>`)
+            .join("")}</select></label>` +
+          SIMI_KNOBS.map(
+            ([key, label, min, max, step, def, live]) =>
+              `<label style="display:grid;grid-template-columns:1fr 46px 38px;gap:4px;align-items:center;margin:4px 0">
+                <span>${label}${live ? " ●" : ""}</span><output id="simiV-${key}"></output>
+                ${def == null ? `<span><input type="checkbox" id="simiA-${key}" title="Auto"> auto</span>` : "<span></span>"}
+                <input type="range" id="simiK-${key}" min="${min}" max="${max}" step="${step}" style="grid-column:1/4">
+              </label>`,
+          ).join("") +
+          `<p style="opacity:.7;margin:6px 0">● changes the song playing; the others the next song.</p>
+          <button id="simiNew">NEW SONG WITH THESE</button> <button id="simiCopy">COPY</button>
+          <button id="simiReset">RESET</button>`;
+        document.body.append(box);
+        const save = () => localStorage.setItem("clockscapes.simiKnobs", JSON.stringify(simiKnobs));
+        const show = () => {
+          $("#simiStyle").value = styles.includes(simiKnobs.style) ? simiKnobs.style : "region";
+          for (const [key, , , , , def] of SIMI_KNOBS) {
+            const auto = def == null && typeof simiKnobs[key] !== "number",
+              v = knob(key);
+            $("#simiK-" + key).value = v ?? $("#simiK-" + key).value;
+            $("#simiK-" + key).disabled = auto;
+            if (def == null) $("#simiA-" + key).checked = auto;
+            $("#simiV-" + key).textContent = auto ? "auto" : String(v);
+          }
+        };
+        box.oninput = (ev) => {
+          const id = ev.target.id;
+          if (id === "simiStyle") simiKnobs.style = ev.target.value;
+          else if (id.startsWith("simiK-")) simiKnobs[id.slice(6)] = +ev.target.value;
+          else if (id.startsWith("simiA-")) {
+            const key = id.slice(6);
+            if (ev.target.checked) delete simiKnobs[key];
+            else simiKnobs[key] = +$("#simiK-" + key).value;
+          }
+          save();
+          show();
+          if (simi.eq) simiEq();
+        };
+        $("#simiNew").onclick = () => {
+          simi.next = null; // the song rendered ahead used the old knobs
+          if (musicOn()) nextSong(2);
+          else musicPlay(true);
+        };
+        $("#simiCopy").onclick = () =>
+          navigator.clipboard?.writeText(JSON.stringify(simiKnobs)).then(() => toast("Copied the music knobs"));
+        $("#simiReset").onclick = () => {
+          for (const k of Object.keys(simiKnobs)) delete simiKnobs[k];
+          save();
+          show();
+          if (simi.eq) simiEq();
+        };
+        show();
+      }
+      // simirythm's controls (src/simi.h's NCONTROL numbers, -1 for "as the cards have it") from a mood, with
+      // the panel's knobs over them
       function simiControls(mood) {
-        const mix = mood.kaiju ? { classical: 0.5, synth: 0.5 } : SIMI_MIX[mood.region] || { lofi: 1 },
+        const style = SIMI_STYLES.includes(simiKnobs.style) ? simiKnobs.style : null,
+          mix = mood.kaiju ? { classical: 0.5, synth: 0.5 } : style ? { [style]: 1 } : SIMI_MIX[mood.region] || { lofi: 1 },
           night = mood.night || 0,
           rain = mood.rain || 0;
         const valence = mood.kaiju ? 0.2 : 0.62 - night * 0.3 - rain * 0.15,
           energy = mood.kaiju ? 0.8 : 0.55 - night * 0.2,
           dark = mood.kaiju ? 0.9 : mood.region === "dungeon" ? 0.8 : -1,
           ambient = mood.kaiju ? -1 : night > 0.8 ? 0.25 : -1;
+        const k = (key, auto) => (typeof simiKnobs[key] === "number" ? knob(key) : auto);
         // variation base bpm swing energy density seconds reverb lofi grit bright meter minor key valence dark ambient
-        return [0.4, -1, -1, -1, energy, -1, 150, rain ? 0.55 : -1, rain ? 0.7 : -1, -1, -1, -1, -1, -1,
-          valence, dark, ambient, ...SIMI_STYLES.map((s) => mix[s] || 0)];
+        return [knob("variation"), -1, k("bpm", -1), k("swing", -1), k("energy", energy), k("density", -1), 150,
+          k("reverb", rain ? 0.55 : -1), k("lofi", rain ? 0.7 : -1), k("grit", -1), k("bright", -1), -1, -1, -1,
+          k("valence", valence), k("dark", dark), k("ambient", ambient), ...SIMI_STYLES.map((s) => mix[s] || 0)];
       }
       const simi = { worker: null, ids: 0, waits: new Map(), queue: Promise.resolve(), cards: null, sets: new Map(), next: null };
       function simiAsk(type, args = {}) {
@@ -62044,7 +62168,7 @@
           simiAsk("init");
           await simi.ready;
           const cards = await simi.cards,
-            { song } = await simiAsk("song", { cards, seed, variation: 0.4, controls: simiControls(mood) });
+            { song } = await simiAsk("song", { cards, seed, variation: knob("variation"), controls: simiControls(mood) });
           await simiSets([...new Set(Object.values(song.inst))]);
           const { lr } = await simiAsk("render");
           return { lr, song };
@@ -62069,7 +62193,7 @@
             this.gain.gain.linearRampToValueAtTime(1, now + fade);
             this.src = audioCtx.createBufferSource();
             this.src.buffer = buf;
-            this.src.connect(this.gain).connect(music.bus);
+            this.src.connect(this.gain).connect(simiEq());
             this.src.start(now);
             this.end = this.stopAt = now + buf.duration;
             for (const old of music.songs) if (old !== this && old.stopAt > now + fade) old.fadeOut(now, fade);
@@ -64245,7 +64369,7 @@
         }
         if (ev.key.toLowerCase() === "k" && !ev.repeat && modal.classList.contains("hidden"))
           triggerEncounter();
-        if ((ev.key === "m" || ev.key === "M") && !ev.repeat) toggleMusic();
+        if ((ev.key === "m" || ev.key === "M") && !ev.repeat) PARAMS.has("simi") ? simiPanel() : toggleMusic();
         if ((ev.key === "a" || ev.key === "A") && !ev.repeat && modal.classList.contains("hidden")) testKey();
         if ((ev.key === "r" || ev.key === "R") && !ev.repeat && modal.classList.contains("hidden"))
           testKey(cycleWeatherTest, "r");

@@ -508,6 +508,78 @@
         outline: 3px solid #ffd27a;
         outline-offset: 2px;
       }
+      /* the music's knobs (musicControls), as TUNE.Pocket's: a card with its name, value and a slider */
+      #musicPanel {
+        position: fixed;
+        right: 12px;
+        top: 12px;
+        z-index: 99;
+        width: min(340px, 92vw);
+        max-height: calc(100vh - 24px);
+        overflow: auto;
+        box-sizing: border-box;
+        background: #0d1030;
+        color: #e8ecff;
+        border: 3px solid #ffd27a;
+        box-shadow: 6px 6px 0 #000;
+        padding: 12px;
+        font: 13px system-ui;
+        accent-color: #ffd27a;
+      }
+      .mhead {
+        margin: 12px 0 4px;
+      }
+      .mrow {
+        display: block;
+        margin: 8px 0;
+      }
+      .mknobs {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
+        gap: 6px;
+      }
+      .mknob {
+        min-width: 0;
+        display: grid;
+        grid-template-columns: auto 1fr;
+        align-items: center;
+        column-gap: 6px;
+        padding: 4px 8px 2px;
+        background: rgba(255, 255, 255, 0.06);
+        border: 1px solid rgba(255, 255, 255, 0.18);
+        border-radius: 6px;
+        cursor: ns-resize;
+      }
+      .mknob i {
+        font-style: normal;
+        font-size: 9px;
+        letter-spacing: 1px;
+        font-weight: 700;
+        text-transform: uppercase;
+        opacity: 0.7;
+      }
+      .mknob b {
+        justify-self: end;
+        font: 800 12px ui-monospace, monospace;
+        color: #ffd27a;
+        white-space: nowrap;
+      }
+      .mknob.auto b {
+        opacity: 0.6;
+      }
+      .mknob input,
+      .mknob select {
+        grid-column: 1 / -1;
+        width: 100%;
+        min-width: 0;
+        height: 20px;
+        margin: 2px 0;
+      }
+      .mrec {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 2px;
+      }
       #cfg button {
         background: #1d2360;
         color: #fff;
@@ -1131,6 +1203,12 @@
               <button type="button" id="nextSong" title="Fade into the next song now (N)">NEXT SONG</button>
             </fieldset>
             <fieldset>
+              <legend>Sound</legend>
+              <p class="hint">The engine, the tone and the instruments. Double-tap a knob to put it back. The M key
+                opens the same knobs over the clocks.</p>
+              <div id="musicKnobs"></div>
+            </fieldset>
+            <fieldset>
               <legend>Places</legend>
               <label
                 class="opt"
@@ -1189,11 +1267,11 @@
                 class="opt"
                 id="musicNativeRow"
                 hidden
-                title="Native plays the music with its own engine, written in C (compiled to WebAssembly in a browser), which uses far less of the processor. Web Audio is the original engine"
-                >Sound engine<small>Native uses far less of the processor, Web Audio is the original.</small>
+                title="Clockscapes plays the older music with its own engine, written in C, which uses far less of the processor and the battery. Lo-fi Lounge is the new music, played by the web page"
+                >Sound engine<small>Clockscapes is lighter on the battery, Lo-fi Lounge is the new music.</small>
                 <select name="musicNative">
-                  <option value="1">Native</option>
-                  <option value="0">Web Audio</option>
+                  <option value="1">Clockscapes</option>
+                  <option value="0">Lo-fi Lounge</option>
                 </select></label
               >
             </fieldset>
@@ -3643,6 +3721,7 @@
               if (Math.random() < 0.5 * this.s.rain) this.drop(at(), 0.02 + Math.random() * 0.03);
               if (this.s.thunder && Math.random() < sd / 25) this.thunder(at(), Math.random() < 0.25);
             }
+            if (this.s.placesOnly) return; // the place alone, under another engine's music (LoungeSong)
             const s = this.s,
               L = this.loop,
               bar = Math.floor(step / 16),
@@ -24624,82 +24703,27 @@ DMMDAAzDBAAM2wBBvS0LFoA7R+xRuD7sUbg+oozWkjgeCABQIAk=
           music.engine.stop(this.id);
         }
       }
-      // ---- A test of simirythm's engine for the music (the music panel's Engine, or ?simi) ----
-      // simirythm (TP/simirythm) writes and renders a whole song at once with recorded CC0 instruments. Its files
-      // are copied into simi/ by tools/simi.sh and are not published yet. Each song is written from the same seed
-      // and mood as a Clockscapes song, its region picks a mix of simirythm's styles, and it is rendered in a
-      // worker while the song before it plays, then played as one buffer and crossfaded like the others.
-      // shortcut: no city sound beds, no Android engine and no four switches yet; they come if it sounds better.
-      const SIMI_ENGINE = { simi: true };
-      const SIMI_STYLES = ["lofi", "rock", "pop", "synth", "downtempo", "tavern", "acoustic", "jazz", "punk", "anime",
-        "funk", "electronic", "reggae", "hiphop", "classical", "ambient", "blues", "celtic"];
-      // Clockscapes' regions (LOFI's STYLES) as simirythm style mixes; any other region is plain lo-fi
-      // too loud for a clock (simirythm's anime is rock with a distorted guitar): kept in SIMI_STYLES (its order is
-      // simirythm's controls), left out of the panel and the regions' mixes
-      const SIMI_TAME = SIMI_STYLES.filter((st) => !["rock", "punk", "anime"].includes(st));
-      const SIMI_MIX = {
-        celtic: { celtic: 0.6, lofi: 0.4 },
-        galicia: { celtic: 0.6, tavern: 0.2, lofi: 0.2 },
-        flamenco: { acoustic: 0.6, lofi: 0.4 },
-        rioja: { acoustic: 0.5, tavern: 0.2, lofi: 0.3 },
-        soul: { funk: 0.4, lofi: 0.4, hiphop: 0.2 },
-        techno: { electronic: 0.7, synth: 0.3 },
-        japan: { lofi: 0.7, ambient: 0.3 },
-        india: { lofi: 0.5, ambient: 0.3, acoustic: 0.2 },
-        china: { lofi: 0.5, ambient: 0.3, acoustic: 0.2 },
-        hijaz: { lofi: 0.5, ambient: 0.3, acoustic: 0.2 },
-        persian: { lofi: 0.5, ambient: 0.3, acoustic: 0.2 },
-        steppe: { lofi: 0.4, ambient: 0.4, acoustic: 0.2 },
-        forro: { funk: 0.3, acoustic: 0.4, lofi: 0.3 },
-        cumbia: { funk: 0.3, acoustic: 0.4, lofi: 0.3 },
-        afrobeat: { funk: 0.5, lofi: 0.3, acoustic: 0.2 },
-        bossa: { jazz: 0.5, acoustic: 0.3, lofi: 0.2 },
-        fado: { acoustic: 0.5, classical: 0.2, lofi: 0.3 },
-        tango: { acoustic: 0.4, classical: 0.3, lofi: 0.3 },
-        country: { acoustic: 0.5, blues: 0.3, lofi: 0.2 },
-        andean: { acoustic: 0.5, celtic: 0.2, lofi: 0.3 },
-        reggae: { reggae: 0.7, lofi: 0.3 },
-        balkan: { tavern: 0.5, acoustic: 0.2, lofi: 0.3 },
-        slavic: { tavern: 0.5, acoustic: 0.2, lofi: 0.3 },
-        mexico: { acoustic: 0.5, tavern: 0.2, lofi: 0.3 },
-        victorian: { classical: 0.5, tavern: 0.2, lofi: 0.3 },
-        dungeon: { tavern: 0.5, synth: 0.5 },
-      };
-      // The hidden music panel (the M key): the tone (low cut, bass, treble, loudness: the song playing changes at
-      // once), which voices play recorded instruments (from the next song), and the engine: Clockscapes' own or
-      // the simirythm test, with simirythm's knobs. A simirythm knob on auto keeps what the clock's mood or the
-      // cards give. Everything is kept in localStorage, and COPY puts it on the clipboard to send.
-      // shortcut: a test panel in English only, with no help text; it gets both if it stays.
+      // The music's knobs, in the Music settings and in the hidden panel (the M key), the same controls in both:
+      // the engine (Lo-fi Lounge by default, or Clockscapes' own), the tone (low cut, bass, treble, loudness: the
+      // song playing changes at once), the kick, the Lounge's instruments and knobs, and which of Clockscapes'
+      // voices play recorded instruments (from the next song). A knob on auto keeps what the seed, the clock or the
+      // weather give. Everything is kept in localStorage, and COPY puts it on the clipboard to send.
+      // shortcut: English only, with no help text yet.
       const TONE_KNOBS = [
-        // [key, label, min, max, step, default]
-        ["lowcut", "Low cut (Hz)", 20, 200, 1, 20],
-        ["bass", "Bass (dB)", -18, 6, 0.5, 0],
-        ["treble", "Treble (dB)", -12, 12, 0.5, 0],
-        ["gain", "Loudness (dB)", -12, 12, 0.5, 0],
-      ];
-      const SIMI_KNOBS = [
         // [key, label, min, max, step, default (null: auto)]
-        ["energy", "Energy", 0, 1, 0.01, null],
-        ["valence", "Sad to happy", 0, 1, 0.01, null],
-        ["dark", "Dark", 0, 1, 0.01, null],
-        ["ambient", "Ambient", 0, 1, 0.01, 0.29],
-        ["reverb", "Space", 0, 1, 0.01, null],
-        ["lofi", "Tape", 0, 1, 0.01, 0.8],
-        ["grit", "Grit", 0, 1, 0.01, null],
-        ["bright", "Brightness", 0, 1, 0.01, 0.82],
-        ["swing", "Swing", 0, 0.5, 0.01, 0.3],
-        ["density", "Busy lead", 0, 1, 0.01, 0.41],
-        ["bpm", "Tempo", 50, 140, 1, 120],
-        ["variation", "Variation", 0, 1, 0.01, 0.4],
+        ["lowcut", "Low cut", 20, 200, 1, 20, "Hz"],
+        ["bass", "Bass", -18, 6, 0.5, 0, "dB"],
+        ["treble", "Treble", -12, 12, 0.5, 0, "dB"],
+        ["gain", "Loudness", -12, 12, 0.5, 0, "dB"],
       ];
       const KICK_KNOBS = [
-        ["kick", "Kick level", 0, 2, 0.05, 1],
-        ["kicklen", "Kick length (s)", 0.05, 0.6, 0.01, 0.35],
+        ["kick", "Kick", 0, 2, 0.05, 1],
+        ["kicklen", "Kick length", 0.05, 0.6, 0.01, 0.35, "s"],
       ];
       const LOUNGE_KNOBS = [ // Lo-fi Lounge's knobs and defaults (null: from the seed, the clock or the weather)
         ["ltempo", "Tempo", 60, 95, 1, null],
         ["lswing", "Swing", 0, 1, 0.01, 0.35],
-        ["lmood", "Mood (sad to bright)", 0, 1, 0.01, null],
+        ["lmood", "Mood", 0, 1, 0.01, null],
         ["lbusy", "Busy", 0, 1, 0.01, 0.4],
         ["lwarmth", "Warmth", 0, 1, 0.01, 0.55],
         ["lwobble", "Wobble", 0, 1, 0.01, 0.3],
@@ -24707,10 +24731,7 @@ DMMDAAzDBAAM2wBBvS0LFoA7R+xRuD7sUbg+oozWkjgeCABQIAk=
         ["lcrackle", "Crackle", 0, 1, 0.01, 0.45],
         ["lrain", "Rain", 0, 1, 0.01, null],
       ];
-      // simirythm's tone unless the panel set one: its deep low end cut (the owner's settings, 2026-11-28)
-      const SIMI_TONE = { lowcut: 149, bass: -11.5, gain: -8.5 };
-      const simiStyle = () => musicKnobs.style ?? "hiphop";
-      const KNOBS = [...TONE_KNOBS, ...KICK_KNOBS, ...LOUNGE_KNOBS, ...SIMI_KNOBS];
+      const KNOBS = [...TONE_KNOBS, ...KICK_KNOBS, ...LOUNGE_KNOBS];
       const musicKnobs = (() => {
         try {
           const k = JSON.parse(localStorage.getItem("clockscapes.music.panel")) || {};
@@ -24722,14 +24743,10 @@ DMMDAAzDBAAM2wBBvS0LFoA7R+xRuD7sUbg+oozWkjgeCABQIAk=
       // every recorded instrument unless the panel picked otherwise
       const recordedPick = () => (Array.isArray(musicKnobs.recorded) ? musicKnobs.recorded : Object.keys(LOFI.RECORDED));
       LOFI.setRecorded(recordedPick());
-      // the panel's choice, else ?simi in the address
-      const engineName = () => musicKnobs.engine || (PARAMS.has("simi") ? "simirythm" : "clockscapes");
-      const simiOn = () => engineName() === "simirythm";
       const knob = (key) => {
         const v = musicKnobs[key],
           def = KNOBS.find((k) => k[0] === key);
-        if (typeof v === "number" && isFinite(v)) return clamp(v, def[2], def[3]);
-        return simiOn() && key in SIMI_TONE ? SIMI_TONE[key] : def[5];
+        return typeof v === "number" && isFinite(v) ? clamp(v, def[2], def[3]) : def[5];
       };
       LOFI.setKick(knob("kick"), knob("kicklen"));
       // where the browser engines play into: the panel's tone (a high-pass, a bass shelf, a treble shelf and a
@@ -24751,229 +24768,84 @@ DMMDAAzDBAAM2wBBvS0LFoA7R+xRuD7sUbg+oozWkjgeCABQIAk=
         gain.gain.setTargetAtTime(10 ** (knob("gain") / 20), at, 0.05);
         return hp;
       }
-      function musicPanel() {
-        let box = $("#musicPanel");
-        if (box) return void box.remove();
-        box = document.createElement("div");
-        box.id = "musicPanel";
-        box.style.cssText =
-          "position:fixed;right:12px;top:12px;z-index:99;width:300px;max-height:calc(100vh - 24px);overflow:auto;" +
-          "background:rgba(14,16,24,.92);color:#eee;font:13px system-ui;padding:12px;border-radius:10px";
-        const styles = ["region", ...SIMI_TAME],
-          row = ([key, label, min, max, step, def]) =>
-            `<label style="display:grid;grid-template-columns:1fr 46px 38px;gap:4px;align-items:center;margin:4px 0">
-              <span>${label}</span><output id="mpV-${key}"></output>
-              ${def == null ? `<span><input type="checkbox" id="mpA-${key}" title="Auto"> auto</span>` : "<span></span>"}
-              <input type="range" id="mpK-${key}" min="${min}" max="${max}" step="${step}" style="grid-column:1/4">
-            </label>`;
+      // the music's controls drawn into box (the panel or the Music settings); every copy follows every change
+      const musicViews = new Set();
+      function musicControls(box) {
+        const card = ([key, label, min, max, step, def]) =>
+          `<label class="mknob" data-k="${key}" title="${label}: drag to change, double-tap to put back${def == null ? " on auto" : ""}">
+            <i>${label}</i><b></b><input type="range" min="${min}" max="${max}" step="${step}"></label>`;
+        const head = (text, note) => `<p class="mhead"><b>${text}</b> <small>${note}</small></p>`;
         box.innerHTML =
-          `<b>Music</b> <small>(M closes)</small>
-          <label style="display:block;margin:8px 0">Engine <select id="mpEngine">
-            <option value="clockscapes">Clockscapes</option><option value="lounge">Lo-fi Lounge</option>
-            <option value="simirythm">simirythm (test, this computer only)</option>
-          </select></label>
-          <p style="margin:10px 0 2px"><b>Tone</b> <small>(changes the song playing)</small></p>` +
-          TONE_KNOBS.map(row).join("") +
-          `<div id="mpKick"><p style="margin:10px 0 2px"><b>Kick drum</b> <small>(from the next song)</small></p>` +
-          KICK_KNOBS.map(row).join("") +
-          `</div><div id="mpLounge"><p style="margin:10px 0 2px"><b>Lo-fi Lounge</b> <small>(from the next song)</small></p>` +
+          `<label class="mrow">Instruments <select data-m="lset">
+            <option value="lounge">Lo-fi Lounge's</option><option value="clockscapes">Clockscapes'</option></select></label>` +
+          head("Tone", "changes the song playing") +
+          `<div class="mknobs">${TONE_KNOBS.map(card).join("")}</div>` +
+          head("Kick drum", "from the next song") +
+          `<div class="mknobs">${KICK_KNOBS.map(card).join("")}</div>` +
+          head("Song", "from the next song") + `<div class="mknobs">` +
           LOUNGE_PARTS.map(([key, label, , list]) =>
-            `<label style="display:block;margin:6px 0">${label} <select data-lounge="${key}">${list
+            `<label class="mknob"><i>${label}</i><select data-lounge="${key}">${list
               .map(([v, name]) => `<option value="${v}">${name}</option>`).join("")}</select></label>`).join("") +
-          LOUNGE_KNOBS.map(row).join("") +
-          `</div><div id="mpOwn"><p style="margin:10px 0 2px"><b>Recorded instruments</b> <small>(from the next song)</small></p>
-          <p style="margin:2px 0"><button id="mpAll">ALL</button> <button id="mpNone">NONE</button></p>
-          <div style="display:grid;grid-template-columns:1fr 1fr;gap:2px">` +
-          Object.entries(LOFI.RECORDED)
-            .map(([v, [set]]) => `<label><input type="checkbox" data-rec="${v}"> ${v}${set === v ? "" : ` <small>(${set})</small>`}</label>`)
-            .join("") +
-          `</div></div><div id="mpSimi"><p style="margin:10px 0 2px"><b>simirythm</b> <small>(from the next song)</small></p>
-          <label style="display:block;margin:8px 0">Style <select id="mpStyle">${styles
-            .map((st) => `<option value="${st}">${st === "region" ? "by the city's region" : st}</option>`)
-            .join("")}</select></label>` +
-          SIMI_KNOBS.map(row).join("") +
-          `</div><p style="margin-top:10px"><button id="mpNew">NEW SONG</button> <button id="mpCopy">COPY</button>
-          <button id="mpReset">RESET</button></p>`;
-        document.body.append(box);
-        const save = () => localStorage.setItem("clockscapes.music.panel", JSON.stringify(musicKnobs));
+          LOUNGE_KNOBS.map(card).join("") +
+          `</div><p class="mrow"><button type="button" data-m="new">NEW SONG</button>
+          <button type="button" data-m="copy">COPY</button> <button type="button" data-m="reset">RESET</button></p>`;
+        const q = (sel) => box.querySelector(sel),
+          all = (sel) => box.querySelectorAll(sel);
         const show = () => {
-          const e = engineName();
-          $("#mpEngine").value = e;
-          $("#mpSimi").hidden = e !== "simirythm";
-          $("#mpOwn").hidden = e !== "clockscapes";
-          $("#mpLounge").hidden = e !== "lounge";
-          $("#mpKick").hidden = e === "simirythm";
-          for (const el of box.querySelectorAll("[data-lounge]")) el.value = loungePart(el.dataset.lounge);
-          $("#mpStyle").value = styles.includes(simiStyle()) ? simiStyle() : "region";
-          for (const el of box.querySelectorAll("[data-rec]"))
-            el.checked = recordedPick().includes(el.dataset.rec);
-          for (const [key, , , , , def] of KNOBS) {
-            const auto = def == null && typeof musicKnobs[key] !== "number",
-              v = knob(key);
-            $("#mpK-" + key).value = v ?? $("#mpK-" + key).value;
-            $("#mpK-" + key).disabled = auto;
-            if (def == null) $("#mpA-" + key).checked = auto;
-            $("#mpV-" + key).textContent = auto ? "auto" : String(v);
+          q('[data-m="lset"]').value = loungeSource();
+          for (const el of all("[data-lounge]")) el.value = loungePart(el.dataset.lounge);
+          for (const el of all(".mknob[data-k]")) {
+            const def = KNOBS.find((k) => k[0] === el.dataset.k),
+              v = knob(def[0]),
+              input = el.querySelector("input");
+            if (v != null) input.value = v;
+            el.classList.toggle("auto", v == null);
+            el.querySelector("b").textContent = v == null ? "auto" : `${v}${def[6] ? " " + def[6] : ""}`;
           }
         };
-        const recorded = (list) => {
-          musicKnobs.recorded = list;
-          LOFI.setRecorded(list);
-        };
-        // a new song now (the one rendered ahead by simirythm used the old knobs)
-        const fresh = () => {
-          simi.next = null;
-          if (musicOn()) nextSong(2);
-          else musicPlay(true);
+        musicViews.add(show);
+        show();
+        // a change from either copy: saved, shown in both, heard
+        const changed = () => {
+          localStorage.setItem("clockscapes.music.panel", JSON.stringify(musicKnobs));
+          LOFI.setRecorded(recordedPick());
+          LOFI.setKick(knob("kick"), knob("kicklen"));
+          for (const view of musicViews) view();
+          if (music.eq) musicIn();
         };
         box.oninput = (ev) => {
           const el = ev.target,
-            id = el.id;
-          if (id === "mpEngine") {
-            musicKnobs.engine = el.value;
-            if (musicOn()) musicPlay(false), setTimeout(() => musicPlay(true), 2100);
-          } else if (id === "mpStyle") musicKnobs.style = el.value;
+            k = el.closest(".mknob[data-k]")?.dataset.k;
+          if (el.dataset.m === "lset") musicKnobs.lset = el.value;
           else if (el.dataset.lounge) musicKnobs[el.dataset.lounge] = el.value;
-          else if (el.dataset.rec)
-            recorded([...box.querySelectorAll("[data-rec]")].filter((c) => c.checked).map((c) => c.dataset.rec));
-          else if (id.startsWith("mpK-")) musicKnobs[id.slice(4)] = +el.value;
-          else if (id.startsWith("mpA-")) {
-            const key = id.slice(4);
-            if (el.checked) delete musicKnobs[key];
-            else musicKnobs[key] = +$("#mpK-" + key).value;
+          else if (k) musicKnobs[k] = +el.value;
+          changed();
+        };
+        box.ondblclick = (ev) => {
+          const k = ev.target.closest(".mknob[data-k]")?.dataset.k;
+          if (k) delete musicKnobs[k], changed();
+        };
+        box.onclick = (ev) => {
+          const m = ev.target.dataset?.m;
+          if (m === "new") musicOn() ? nextSong(2) : musicPlay(true);
+          else if (m === "copy")
+            navigator.clipboard?.writeText(JSON.stringify(musicKnobs)).then(() => toast("Copied the music settings"));
+          else if (m === "reset") {
+            for (const key of Object.keys(musicKnobs)) delete musicKnobs[key];
+            changed();
           }
-          save();
-          show();
-          LOFI.setKick(knob("kick"), knob("kicklen"));
-          if (music.eq) musicIn();
         };
-        $("#mpAll").onclick = () => (recorded(Object.keys(LOFI.RECORDED)), save(), show());
-        $("#mpNone").onclick = () => (recorded([]), save(), show());
-        $("#mpNew").onclick = fresh;
-        $("#mpCopy").onclick = () =>
-          navigator.clipboard?.writeText(JSON.stringify(musicKnobs)).then(() => toast("Copied the music settings"));
-        $("#mpReset").onclick = () => {
-          const engine = musicKnobs.engine;
-          for (const k of Object.keys(musicKnobs)) delete musicKnobs[k];
-          if (engine) musicKnobs.engine = engine; // the engine stays: RESET is for the knobs
-          LOFI.setRecorded(recordedPick());
-          LOFI.setKick(knob("kick"), knob("kicklen"));
-          save();
-          show();
-          if (music.eq) musicIn();
-        };
-        show();
+        return show;
       }
-      // simirythm's controls (src/simi.h's NCONTROL numbers, -1 for "as the cards have it") from a mood, with
-      // the panel's knobs over them
-      function simiControls(mood) {
-        const style = SIMI_TAME.includes(simiStyle()) ? simiStyle() : null,
-          mix = mood.kaiju ? { classical: 0.5, synth: 0.5 } : style ? { [style]: 1 } : SIMI_MIX[mood.region] || { lofi: 1 },
-          night = mood.night || 0,
-          rain = mood.rain || 0;
-        const valence = mood.kaiju ? 0.2 : 0.62 - night * 0.3 - rain * 0.15,
-          energy = mood.kaiju ? 0.8 : 0.55 - night * 0.2,
-          dark = mood.kaiju ? 0.9 : mood.region === "dungeon" ? 0.8 : -1,
-          ambient = mood.kaiju ? -1 : night > 0.8 ? 0.25 : -1;
-        const k = (key, auto) => knob(key) ?? auto; // the panel's value, its default, else the mood's
-        // variation base bpm swing energy density seconds reverb lofi grit bright meter minor key valence dark ambient
-        return [knob("variation"), -1, k("bpm", -1), k("swing", -1), k("energy", energy), k("density", -1), 150,
-          k("reverb", rain ? 0.55 : -1), k("lofi", rain ? 0.7 : -1), k("grit", -1), k("bright", -1), -1, -1, -1,
-          k("valence", valence), k("dark", dark), k("ambient", ambient), ...SIMI_STYLES.map((s) => mix[s] || 0)];
-      }
-      const simi = { worker: null, ids: 0, waits: new Map(), queue: Promise.resolve(), cards: null, sets: new Map(), next: null };
-      function simiAsk(type, args = {}) {
-        if (!simi.worker) {
-          simi.worker = new Worker("simi/worker.js");
-          simi.worker.onmessage = ({ data }) => {
-            if (data.progress != null && !("lr" in data)) return;
-            const w = simi.waits.get(data.id);
-            simi.waits.delete(data.id);
-            if (data.error) w?.[1](new Error(data.error));
-            else w?.[0](data);
-          };
-          simi.ready = simiAsk("init");
-          simi.cards = fetch("simi/styles.json").then((r) => r.json()).then((d) => d.cards);
-        }
-        const id = ++simi.ids;
-        return new Promise((ok, fail) => {
-          simi.waits.set(id, [ok, fail]);
-          simi.worker.postMessage({ id, type, ...args });
-        });
-      }
-      // each recorded instrument is loaded the first time a song uses it (decoded here, then sent to the worker)
-      async function simiSets(names) {
-        simi.catalog ??= fetch("simi/samples/samples.json").then((r) => r.json());
-        const sets = await simi.catalog;
-        for (const set of names.filter((s) => sets[s] && !simi.sets.has(s)))
-          simi.sets.set(set, Promise.all(sets[set].zones.map(async ([root, layer, file, a, b]) => {
-            const bytes = await (await fetch("simi/samples/" + file)).arrayBuffer(),
-              buf = await new OfflineAudioContext(1, 1, 44100).decodeAudioData(bytes),
-              pcm = new Float32Array(buf.length);
-            for (let c = 0; c < buf.numberOfChannels; c++) {
-              const ch = buf.getChannelData(c);
-              for (let i = 0; i < ch.length; i++) pcm[i] += ch[i] / buf.numberOfChannels;
-            }
-            await simiAsk("sample", { set, root, layer, pcm, loop: b > a ? [a, b] : null });
-          })));
-        await Promise.all(names.map((s) => simi.sets.get(s)).filter(Boolean));
-      }
-      // a song written and rendered: { lr } (interleaved stereo at 44.1 kHz); one at a time, since the worker
-      // renders the last song it wrote
-      function simiJob(seed, mood) {
-        const job = simi.queue.then(async () => {
-          simiAsk("init");
-          await simi.ready;
-          const cards = await simi.cards,
-            { song } = await simiAsk("song", { cards, seed, variation: knob("variation"), controls: simiControls(mood) });
-          await simiSets([...new Set(Object.values(song.inst))]);
-          const { lr } = await simiAsk("render");
-          return { lr, song };
-        });
-        simi.queue = job.catch(() => {});
-        return job;
-      }
-      // plays a job's song when it is ready, fading in and fading the songs before it out over fade seconds
-      class SimiSong {
-        constructor(job, fade) {
-          this.end = this.stopAt = Infinity; // not known until it is rendered; musicTick waits for it
-          job.then(({ lr, song }) => {
-            if (this.gone) return;
-            const frames = lr.length / 2,
-              buf = audioCtx.createBuffer(2, frames, 44100),
-              L = buf.getChannelData(0),
-              R = buf.getChannelData(1);
-            for (let i = 0; i < frames; i++) (L[i] = lr[2 * i]), (R[i] = lr[2 * i + 1]);
-            const now = audioCtx.currentTime + 0.1;
-            this.gain = audioCtx.createGain();
-            this.gain.gain.setValueAtTime(0, now);
-            this.gain.gain.linearRampToValueAtTime(1, now + fade);
-            this.src = audioCtx.createBufferSource();
-            this.src.buffer = buf;
-            // simirythm's lo-fi matches records that put most of their power under 60 Hz, which phone and
-            // laptop speakers can't play: it rattles them and swamps the rest, so the deep lows are cut
-            const hp = new BiquadFilterNode(audioCtx, { type: "highpass", frequency: 45, Q: 0.7 }),
-              shelf = new BiquadFilterNode(audioCtx, { type: "lowshelf", frequency: 120, gain: -8 });
-            this.src.connect(hp).connect(shelf).connect(this.gain).connect(musicIn());
-            this.src.start(now);
-            this.end = this.stopAt = now + buf.duration;
-            for (const old of music.songs) if (old !== this && old.stopAt > now + fade) old.fadeOut(now, fade);
-            console.info("simirythm:", song.title, `${Math.round(buf.duration)} s`, song.inst);
-          }, (e) => console.warn("simirythm couldn't make a song:", e));
-        }
-        schedule() {}
-        fadeOut(at, secs) {
-          if (!this.src) return void (this.gone = true);
-          this.gain.gain.cancelScheduledValues(at);
-          this.gain.gain.setValueAtTime(this.gain.gain.value, at);
-          this.gain.gain.linearRampToValueAtTime(0, at + secs);
-          this.stopAt = Math.min(this.stopAt, at + secs);
-        }
-        dispose() {
-          this.gone = true;
-          this.src?.stop();
-          this.src?.disconnect();
-        }
+      // the hidden panel (the M key opens and closes it)
+      function musicPanel() {
+        const old = $("#musicPanel");
+        if (old) return void (musicViews.delete(old.show), old.remove());
+        const box = document.createElement("div");
+        box.id = "musicPanel";
+        box.innerHTML = '<b>Music</b> <small>(M closes)</small><div></div>';
+        document.body.append(box);
+        box.show = musicControls(box.lastChild);
       }
       // Lo-fi Lounge (TP/lofi-lounge) as a song: its music writer (script#lounge) bar by bar, played like its page
       // plays it (a synthesized Rhodes and kick, the recorded bass, vibes and drums, a tape of saturation, a warmth
@@ -24981,7 +24853,8 @@ DMMDAAzDBAAM2wBBvS0LFoA7R+xRuD7sUbg+oozWkjgeCABQIAk=
       // own recordings (lounge/samples, a copy of its samples folder, fetched when it first plays and then kept
       // by the service worker; this page's 11 kHz ones while they load or if they can't) and one pass of its form
       // (intro A B A break B) a song.
-      // The night and the rain make it minor, the weather sets its rain. Browser only, like simirythm.
+      // The night and the rain make it minor, the weather sets its rain. Browser only: the Android app's native
+      // engine plays Clockscapes' songs.
       const LOUNGE_ENGINE = { lounge: true };
       const loungeBufs = new WeakMap();
       // a set of the Lounge's recordings: [{ note, layer, buf }], decoded once
@@ -25005,10 +24878,13 @@ DMMDAAzDBAAM2wBBvS0LFoA7R+xRuD7sUbg+oozWkjgeCABQIAk=
         ["llead", "Melody", "vibes", [["vibes", "vibes"], ["piano", "piano"], ["nylon", "guitar"], ["rhodes", "Rhodes"]]],
         ["lbass", "Bass", "bass", [["bass", "electric"], ["upright", "upright"]]],
       ];
+      // which recordings play: the Lounge's own (lounge/samples) or the page's (script#lofi-samples)
+      const loungeSource = () => (musicKnobs.lset === "clockscapes" ? "clockscapes" : "lounge");
       const loungePart = (key) => {
         const [, , def, list] = LOUNGE_PARTS.find((p) => p[0] === key);
         return list.some(([v]) => v === musicKnobs[key]) ? musicKnobs[key] : def;
       };
+      musicControls($("#musicKnobs")); // the Music settings' copy of the knobs
       class LoungeSong {
         constructor(seed, mood, fade) {
           const ctx = audioCtx,
@@ -25018,7 +24894,7 @@ DMMDAAzDBAAM2wBBvS0LFoA7R+xRuD7sUbg+oozWkjgeCABQIAk=
           const dark = mood.alt < -6 || mood.rain > 0;
           this.v = { tempo: knob("ltempo") ?? Math.round(70 + r() * 12), swing: knob("lswing"), busy: knob("lbusy"),
             warmth: knob("lwarmth"), wobble: knob("lwobble"), space: knob("lspace"), crackle: knob("lcrackle"),
-            rain: knob("lrain") ?? (mood.rain || 0) * 0.6 };
+            rain: knob("lrain") ?? (mood.places === false ? (mood.rain || 0) * 0.6 : 0) }; // else the city's rain
           this.song = LOUNGE.makeSong(seed, knob("lmood") ?? (dark ? 0.35 : 0.65));
           this.bars = LOUNGE.FORM_LEN;
           this.n = this.step = 0;
@@ -25034,7 +24910,7 @@ DMMDAAzDBAAM2wBBvS0LFoA7R+xRuD7sUbg+oozWkjgeCABQIAk=
           // it starts when its recordings are in (at once once they have loaded): musicTick waits for its end
           this.end = this.stopAt = Infinity;
           const sets = [this.parts.keys, this.parts.lead, this.parts.bass, "hat", "openhat", "snare", "ghost", "shaker"];
-          Promise.all(sets.filter((n) => n !== "rhodes").map((n) =>
+          Promise.all(sets.filter((n) => n !== "rhodes" && loungeSource() === "lounge").map((n) =>
             loungeSet(n).then((z) => (this.sets[n] = z), () => {}))).then(() => {
             if (this.gone || this.stopAt < Infinity) return; // stopped or replaced while it loaded
             const at = Math.max(now, ctx.currentTime + 0.05);
@@ -25042,6 +24918,11 @@ DMMDAAzDBAAM2wBBvS0LFoA7R+xRuD7sUbg+oozWkjgeCABQIAk=
             this.end = this.stopAt = at + (this.bars * 16 * 60) / v.tempo / 4;
             this.out.gain.setValueAtTime(0, at);
             this.out.gain.linearRampToValueAtTime(0.42, at + fade); // as loud as Clockscapes' engine (measured)
+            // the city's sounds (rain, birds, waves, voices, trains) from Clockscapes' engine, with no music
+            const sheet = LOFI.song(seed, mood);
+            if (sheet.places)
+              this.place = new LOFI.Player(ctx, musicIn(), { ...sheet, placesOnly: true, crackle: 0,
+                bars: Math.ceil((this.end - at) / (16 * 15 / sheet.bpm)) }, at, fade, {});
             this.ready = true;
             this.schedule(ctx.currentTime + lookahead());
           });
@@ -25225,6 +25106,7 @@ DMMDAAzDBAAM2wBBvS0LFoA7R+xRuD7sUbg+oozWkjgeCABQIAk=
         }
         schedule(until) {
           if (!this.ready) return;
+          this.place?.schedule(until);
           const v = this.v;
           while (this.next < until && this.n < this.bars) {
             const stepDur = 60 / v.tempo / 4;
@@ -25256,23 +25138,14 @@ DMMDAAzDBAAM2wBBvS0LFoA7R+xRuD7sUbg+oozWkjgeCABQIAk=
           this.out.gain.setValueAtTime(this.out.gain.value, at);
           this.out.gain.linearRampToValueAtTime(0, at + secs);
           this.stopAt = Math.min(this.stopAt, at + secs);
+          this.place?.fadeOut(at, secs);
         }
         dispose() {
           this.gone = true;
+          this.place?.dispose();
           for (const n of this.nodes) n.stop();
           this.out.disconnect();
         }
-      }
-      // starts the song for this seed and mood, from the one rendered ahead when it is the same, and renders
-      // the next clock's song while this one plays
-      function playSimi(seed, mood, fade, ahead) {
-        const job = simi.next?.seed === seed ? simi.next.job : simiJob(seed, mood);
-        simi.next = null;
-        music.songs.push(new SimiSong(job, fade));
-        if (ahead) job.then(() => {
-          const n = ahead();
-          if (musicOn()) simi.next = { seed: n.seed, job: simiJob(n.seed, n.mood) };
-        }, () => {});
       }
       // Saved music settings are checked before use: wrong or missing values fall back to the defaults.
       function vetMusic(m) {
@@ -25375,10 +25248,7 @@ DMMDAAzDBAAM2wBBvS0LFoA7R+xRuD7sUbg+oozWkjgeCABQIAk=
         music.k++;
         queueMicrotask(() => mediaInfo(true)); // once the title below is set
         music.kaiju = 0;
-        if (music.engine === SIMI_ENGINE) {
-          const k = music.k;
-          playSimi(seed, mood, fade, () => songAt(k));
-        } else if (music.engine === LOUNGE_ENGINE) {
+        if (music.engine === LOUNGE_ENGINE) {
           const now = musicNow();
           for (const old of music.songs) if (old.stopAt > now + fade) old.fadeOut(now, fade);
           music.songs.push(new LoungeSong(seed, mood, fade));
@@ -25408,8 +25278,7 @@ DMMDAAzDBAAM2wBBvS0LFoA7R+xRuD7sUbg+oozWkjgeCABQIAk=
           on = COLS.map((c) => c.lastEncounter).find((e) => e && now - e.start < ENCOUNTER_DURATION);
         if (on && !music.kaiju) {
           music.kaiju = on.start;
-          if (music.engine === SIMI_ENGINE) playSimi(hashStr("kaiju|" + on.start), { kaiju: true }, 2);
-          else playSheet(LOFI.song(hashStr("kaiju|" + on.start), { kaiju: true, places: false }), 2);
+          playSheet(LOFI.song(hashStr("kaiju|" + on.start), { kaiju: true, places: false }), 2);
           queueMicrotask(() => mediaInfo(true));
           showTitle("A kaiju is coming!");
         } else if (!on && music.kaiju) nextSong(4);
@@ -25481,9 +25350,7 @@ DMMDAAzDBAAM2wBBvS0LFoA7R+xRuD7sUbg+oozWkjgeCABQIAk=
         if (!audioCtx) return toast("This browser cannot play sound");
         audioCtx.resume().catch(() => {});
         if (!music.bus) music.bus = audioCtx.createGain();
-        if (simiOn()) music.engine = SIMI_ENGINE;
-        else if (engineName() === "lounge") music.engine = LOUNGE_ENGINE;
-        else if (CONFIG.music.native && nativeMusic()) music.engine = music.wasm ||= wasmEngine();
+        music.engine = LOUNGE_ENGINE; // Clockscapes' own engine only plays natively in the Android app now
         mediaOut(true);
         music.bus.gain.value = (CONFIG.music.volume / 100) ** 2;
         // start from the first clock but at a random round, so starting twice in an hour gives other songs
@@ -26948,7 +26815,7 @@ DMMDAAzDBAAM2wBBvS0LFoA7R+xRuD7sUbg+oozWkjgeCABQIAk=
         for (const k of NF)
           form["music" + k[0].toUpperCase() + k.slice(1)].checked = CONFIG.music.nf?.[k] !== false;
         form.musicNative.value = CONFIG.music.native ? "1" : "0";
-        $("#musicNativeRow").hidden = !nativeMusic();
+        $("#musicNativeRow").hidden = !window.ClockscapesAndroid?.nativeMusic?.();
         $("#nowPlaying").textContent = musicOn() ? "Now playing: " + music.title : "";
         showTab("clocks");
         msg.textContent = "";

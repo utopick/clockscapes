@@ -27465,11 +27465,14 @@ DMMDAAzDBAAM2wBBvS0LFoA7R+xRuD7sUbg+oozWkjgeCABQIAk=
           col = COLS.find((c) => c.el.contains(ev.target)),
           cr = col?.el.getBoundingClientRect(),
           x = col && Math.floor((ev.clientX - cr.left) / col.P),
+          y = col && Math.floor((ev.clientY - cr.top) / col.P),
           span = col?.building(x);
-        // the note: where the building's middle is across all the clocks (where the tap is, with no building)
-        const mid = span ? cr.left + ((span[0] + span[1] + 1) / 2) * col.P : ev.clientX;
+        // only a building plays: a tap on the sky, the street or the clock's text is an ordinary tap
+        if (!span || y < col.roof[x] || y >= col.G) return false;
+        // the note: where the building's middle is across all the clocks
+        const mid = cr.left + ((span[0] + span[1] + 1) / 2) * col.P;
         if (!music.songs.at(-1).tap((mid - all.left) / all.width, 1 - (ev.clientY - all.top) / all.height)) return false;
-        if (span) col.glows = [...(col.glows || []), { a: span[0], b: span[1], t0: performance.now() }];
+        col.glows = [...(col.glows || []), { a: span[0], b: span[1], t0: performance.now() }];
         return true;
       }
       const TAP_GOAL = 20,
@@ -27478,7 +27481,8 @@ DMMDAAzDBAAM2wBBvS0LFoA7R+xRuD7sUbg+oozWkjgeCABQIAk=
       $("#cols").addEventListener("pointerdown", (ev) => {
         if (!ev.isPrimary || !modal.classList.contains("hidden")) return;
         // while Lo-fi Lounge plays, the buildings are its keyboard (LoungeSong.tap): the one tapped plays the
-        // note of where it stands and its outline lights up; those taps are music, not monster calls
+        // note of where it stands and its outline lights up; those taps are music, not monster calls (taps
+        // anywhere else still are)
         if (musicOn() && music.songs.at(-1)?.tap && tapBuilding(ev)) return;
         const now = Date.now();
         taps = taps.filter((t) => now - t < TAP_WINDOW);

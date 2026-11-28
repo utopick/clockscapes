@@ -81,6 +81,6 @@ There are a few easter eggs too, so keep po**K**ing.
 ## Credits
 
 - Font: [Nunito](https://github.com/googlefonts/nunito), SIL Open Font License 1.1.
-- Recorded bagpipe and Spanish guitar from [FreePats](https://freepats.zenvoid.org/) and the grand piano from Versilian Studios' [VCSL](https://github.com/sgossner/VCSL), all CC0 1.0.
+- Recorded instruments from [FreePats](https://freepats.zenvoid.org/) and from Versilian Studios' [VCSL](https://github.com/sgossner/VCSL) and [VSCO-2-CE](https://github.com/sgossner/VSCO-2-CE), all CC0 1.0.
 - Cities and populations from [GeoNames](https://www.geonames.org/) (CC BY 4.0) and [countries_cities_data](https://github.com/katerinaSo/countries_cities_data), and the coastline from [Natural Earth](https://www.naturalearthdata.com/).
 - Weather data by [Open-Meteo.com](https://open-meteo.com/) (CC BY 4.0).

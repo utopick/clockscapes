@@ -9493,8 +9493,8 @@
         ])
           g.fillRect(cx + dx, sy + dy, 1, 1);
         e.electric = true; // Metro and Cercanías
+        madridPark(g, e); // first, so the street lamps in front of it keep their lit heads
         ground(g, e, false);
-        madridPark(g, e);
       }
 
       // ---- Scene: London ----

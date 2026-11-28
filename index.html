@@ -62567,7 +62567,7 @@ DMMDAAzDBAAM2wBBvS0LFoA7R+xRuD7sUbg+oozWkjgeCABQIAk=
             loungeSet(n).then((z) => (this.sets[n] = z), () => {}))).then(() => {
             if (this.gone || this.stopAt < Infinity) return; // stopped or replaced while it loaded
             const at = Math.max(now, ctx.currentTime + 0.05);
-            this.next = at;
+            this.next = this.t0 = at;
             this.end = this.stopAt = at + (this.bars * 16 * 60) / v.tempo / 4;
             this.out.gain.setValueAtTime(0, at);
             this.out.gain.linearRampToValueAtTime(0.42, at + fade); // as loud as Clockscapes' engine (measured)
@@ -62775,6 +62775,18 @@ DMMDAAzDBAAM2wBBvS0LFoA7R+xRuD7sUbg+oozWkjgeCABQIAk=
             this.next += stepDur;
             if (++this.step === 16) (this.step = 0), this.n++;
           }
+        }
+        // A tap on the clocks plays the melody's sound like a piano: x 0 (left) to 1 (right) is two octaves of
+        // the song's scale, low to high, as in the Lounge, y 0 (bottom) to 1 (top) soft to loud. It lands on the next
+        // sixteenth (swung like the song), so it stays in time, and in the scale it can't sound wrong.
+        tap(x, y) {
+          if (!this.ready || this.stopAt < Infinity && audioCtx.currentTime > this.stopAt - 2) return false;
+          const sd = 60 / this.v.tempo / 4,
+            k = Math.ceil((audioCtx.currentTime + 0.02 - this.t0) / sd),
+            t = this.t0 + k * sd + (k % 2 ? this.v.swing * sd * 0.62 : 0),
+            note = LOUNGE.leadNote(this.song, 1 + Math.round(clamp(x, 0, 1) * 10));
+          this.play({ part: "lead", note, vel: 0.25 + 0.5 * clamp(y, 0, 1), dur: 3 }, t, sd);
+          return true;
         }
         drop(t) {
           const s = new AudioBufferSourceNode(audioCtx, { buffer: LoungeSong.noise(audioCtx) }),
@@ -64976,6 +64988,10 @@ DMMDAAzDBAAM2wBBvS0LFoA7R+xRuD7sUbg+oozWkjgeCABQIAk=
       let taps = [];
       $("#cols").addEventListener("pointerdown", (ev) => {
         if (!ev.isPrimary || !modal.classList.contains("hidden")) return;
+        // while Lo-fi Lounge plays, the clocks are its keyboard (LoungeSong.tap), and those taps are music
+        const r = $("#cols").getBoundingClientRect();
+        if (musicOn() && music.songs.at(-1)?.tap?.((ev.clientX - r.left) / r.width, 1 - (ev.clientY - r.top) / r.height))
+          return;
         const now = Date.now();
         taps = taps.filter((t) => now - t < TAP_WINDOW);
         taps.push(now);

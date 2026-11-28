@@ -161,6 +161,7 @@ typedef struct {
   int lanes; // the lanes in use, a bit each
   Use use[48];
   int nuse;
+  float kick[2]; // the music panel's kick: level and decay in seconds ("@kick"; 0 0 for 1 and 0.35)
 } Song;
 
 // the phaser and its water bed, as the Player's PH_* and WATER in index.html
@@ -242,13 +243,15 @@ static void ping(Ctx c, float f, double t, float dur, float vel, int wave) {
   env(&v->out, t, vel, 0.001f, dur);
 }
 static void kick(Ctx c, double t, float vel) {
-  Voice *v = nv(c.k, BUS, t, t + 0.5);
+  const float *k = S[c.k]->kick, len = k[1] > 0 ? k[1] : 0.35f;
+  if (k[1] > 0) vel *= k[0];
+  Voice *v = nv(c.k, BUS, t, t + len + 0.15f);
   if (!v) return;
   v->nowob = 1;
   src(v, 0, SINE, 1);
   pev(&v->freq, SET, t, 110, 0);
   pev(&v->freq, EXP, t + 0.12, 42, 0);
-  env(&v->out, t, 0.85f * vel, 0.003f, 0.35f);
+  env(&v->out, t, 0.85f * vel, 0.003f, len);
 }
 static void plk(Ctx c, float n, double t, float vel, int wave, float bright, float ring) {
   Voice *v = nv(c.k, TONE, t, t + ring * 5 + 0.1);
@@ -886,6 +889,8 @@ void lofi_start(int id, const char *text, float delay, float fade) {
     p += n;
     if (e.name[0] == '@') { // a sample the song uses, before its voice calls
       if (!strcmp(e.name, "@smp")) loadSample(p);
+      if (!strcmp(e.name, "@kick") && sscanf(p, "%f %f", &s->kick[0], &s->kick[1]) == 2)
+        s->kick[0] = fminf(fmaxf(s->kick[0], 0), 2), s->kick[1] = fminf(fmaxf(s->kick[1], 0.05f), 1);
       // "@use voice set gain ring tail lowpass shift drum bus"
       Use u = {0};
       int drum = 0, bus = 0;

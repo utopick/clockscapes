@@ -495,6 +495,20 @@ test("the native engine plays the page's recorded instruments in tune, with the 
     return e;
   };
   assert.ok(tailOf(0.1) > 0.9 * tailOf(2), "a short piano note is cut off");
+  // the music panel's kick: as before unless moved, then "@kick level length", shorter when told to
+  S.setRecorded([]);
+  assert.strictEqual(S.sampleLines(new Set(["kick"])).length, 0);
+  const boom = (lines) => {
+    const x = render([head, ...lines, "kick 0.1 1"].join("\n"), 1);
+    let e = 0;
+    for (let i = 0.3 * 48000; i < 0.6 * 48000; i++) e += x[i] * x[i];
+    return e;
+  };
+  const long = boom([]);
+  S.setKick(1, 0.1);
+  assert.strictEqual(S.sampleLines(new Set(["kick"])).join(), "@kick 1 0.1");
+  assert.ok(boom(S.sampleLines(new Set(["kick"]))) < 0.1 * long, "the kick still booms");
+  S.setKick(1, 0.35);
 });
 
 test("the parts don't rub: held notes a half step apart are rare in every style (the kaiju song excepted)", () => {

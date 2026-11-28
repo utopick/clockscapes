@@ -61949,6 +61949,158 @@
           music.engine.stop(this.id);
         }
       }
+      // ---- A test of simirythm's engine for the music (open the page with ?simi) ----
+      // simirythm (TP/simirythm) writes and renders a whole song at once with recorded CC0 instruments. Its files
+      // are copied into simi/ by tools/simi.sh and are not published yet. Each song is written from the same seed
+      // and mood as a Clockscapes song, its region picks a mix of simirythm's styles, and it is rendered in a
+      // worker while the song before it plays, then played as one buffer and crossfaded like the others.
+      // shortcut: no city sound beds, no Android engine and no four switches yet; they come if it sounds better.
+      const SIMI_ENGINE = { simi: true };
+      const SIMI_STYLES = ["lofi", "rock", "pop", "synth", "downtempo", "tavern", "acoustic", "jazz", "punk", "anime",
+        "funk", "electronic", "reggae", "hiphop", "classical", "ambient", "blues", "celtic"];
+      // Clockscapes' regions (LOFI's STYLES) as simirythm style mixes; any other region is plain lo-fi
+      const SIMI_MIX = {
+        celtic: { celtic: 0.6, lofi: 0.4 },
+        galicia: { celtic: 0.6, tavern: 0.2, lofi: 0.2 },
+        flamenco: { acoustic: 0.6, lofi: 0.4 },
+        rioja: { acoustic: 0.5, tavern: 0.2, lofi: 0.3 },
+        soul: { funk: 0.4, lofi: 0.4, hiphop: 0.2 },
+        techno: { electronic: 0.7, synth: 0.3 },
+        japan: { lofi: 0.6, anime: 0.2, ambient: 0.2 },
+        india: { lofi: 0.5, ambient: 0.3, acoustic: 0.2 },
+        china: { lofi: 0.5, ambient: 0.3, acoustic: 0.2 },
+        hijaz: { lofi: 0.5, ambient: 0.3, acoustic: 0.2 },
+        persian: { lofi: 0.5, ambient: 0.3, acoustic: 0.2 },
+        steppe: { lofi: 0.4, ambient: 0.4, acoustic: 0.2 },
+        forro: { funk: 0.3, acoustic: 0.4, lofi: 0.3 },
+        cumbia: { funk: 0.3, acoustic: 0.4, lofi: 0.3 },
+        afrobeat: { funk: 0.5, lofi: 0.3, acoustic: 0.2 },
+        bossa: { jazz: 0.5, acoustic: 0.3, lofi: 0.2 },
+        fado: { acoustic: 0.5, classical: 0.2, lofi: 0.3 },
+        tango: { acoustic: 0.4, classical: 0.3, lofi: 0.3 },
+        country: { acoustic: 0.5, blues: 0.3, lofi: 0.2 },
+        andean: { acoustic: 0.5, celtic: 0.2, lofi: 0.3 },
+        reggae: { reggae: 0.7, lofi: 0.3 },
+        balkan: { tavern: 0.5, acoustic: 0.2, lofi: 0.3 },
+        slavic: { tavern: 0.5, acoustic: 0.2, lofi: 0.3 },
+        mexico: { acoustic: 0.5, tavern: 0.2, lofi: 0.3 },
+        victorian: { classical: 0.5, tavern: 0.2, lofi: 0.3 },
+        dungeon: { tavern: 0.5, synth: 0.5 },
+      };
+      // simirythm's controls (src/simi.h's NCONTROL numbers, -1 for "as the cards have it") from a mood
+      function simiControls(mood) {
+        const mix = mood.kaiju ? { classical: 0.5, synth: 0.5 } : SIMI_MIX[mood.region] || { lofi: 1 },
+          night = mood.night || 0,
+          rain = mood.rain || 0;
+        const valence = mood.kaiju ? 0.2 : 0.62 - night * 0.3 - rain * 0.15,
+          energy = mood.kaiju ? 0.8 : 0.55 - night * 0.2,
+          dark = mood.kaiju ? 0.9 : mood.region === "dungeon" ? 0.8 : -1,
+          ambient = mood.kaiju ? -1 : night > 0.8 ? 0.25 : -1;
+        // variation base bpm swing energy density seconds reverb lofi grit bright meter minor key valence dark ambient
+        return [0.4, -1, -1, -1, energy, -1, 150, rain ? 0.55 : -1, rain ? 0.7 : -1, -1, -1, -1, -1, -1,
+          valence, dark, ambient, ...SIMI_STYLES.map((s) => mix[s] || 0)];
+      }
+      const simi = { worker: null, ids: 0, waits: new Map(), queue: Promise.resolve(), cards: null, sets: new Map(), next: null };
+      function simiAsk(type, args = {}) {
+        if (!simi.worker) {
+          simi.worker = new Worker("simi/worker.js");
+          simi.worker.onmessage = ({ data }) => {
+            if (data.progress != null && !("lr" in data)) return;
+            const w = simi.waits.get(data.id);
+            simi.waits.delete(data.id);
+            if (data.error) w?.[1](new Error(data.error));
+            else w?.[0](data);
+          };
+          simi.ready = simiAsk("init");
+          simi.cards = fetch("simi/styles.json").then((r) => r.json()).then((d) => d.cards);
+        }
+        const id = ++simi.ids;
+        return new Promise((ok, fail) => {
+          simi.waits.set(id, [ok, fail]);
+          simi.worker.postMessage({ id, type, ...args });
+        });
+      }
+      // each recorded instrument is loaded the first time a song uses it (decoded here, then sent to the worker)
+      async function simiSets(names) {
+        simi.catalog ??= fetch("simi/samples/samples.json").then((r) => r.json());
+        const sets = await simi.catalog;
+        for (const set of names.filter((s) => sets[s] && !simi.sets.has(s)))
+          simi.sets.set(set, Promise.all(sets[set].zones.map(async ([root, layer, file, a, b]) => {
+            const bytes = await (await fetch("simi/samples/" + file)).arrayBuffer(),
+              buf = await new OfflineAudioContext(1, 1, 44100).decodeAudioData(bytes),
+              pcm = new Float32Array(buf.length);
+            for (let c = 0; c < buf.numberOfChannels; c++) {
+              const ch = buf.getChannelData(c);
+              for (let i = 0; i < ch.length; i++) pcm[i] += ch[i] / buf.numberOfChannels;
+            }
+            await simiAsk("sample", { set, root, layer, pcm, loop: b > a ? [a, b] : null });
+          })));
+        await Promise.all(names.map((s) => simi.sets.get(s)).filter(Boolean));
+      }
+      // a song written and rendered: { lr } (interleaved stereo at 44.1 kHz); one at a time, since the worker
+      // renders the last song it wrote
+      function simiJob(seed, mood) {
+        const job = simi.queue.then(async () => {
+          simiAsk("init");
+          await simi.ready;
+          const cards = await simi.cards,
+            { song } = await simiAsk("song", { cards, seed, variation: 0.4, controls: simiControls(mood) });
+          await simiSets([...new Set(Object.values(song.inst))]);
+          const { lr } = await simiAsk("render");
+          return { lr, song };
+        });
+        simi.queue = job.catch(() => {});
+        return job;
+      }
+      // plays a job's song when it is ready, fading in and fading the songs before it out over fade seconds
+      class SimiSong {
+        constructor(job, fade) {
+          this.end = this.stopAt = Infinity; // not known until it is rendered; musicTick waits for it
+          job.then(({ lr, song }) => {
+            if (this.gone) return;
+            const frames = lr.length / 2,
+              buf = audioCtx.createBuffer(2, frames, 44100),
+              L = buf.getChannelData(0),
+              R = buf.getChannelData(1);
+            for (let i = 0; i < frames; i++) (L[i] = lr[2 * i]), (R[i] = lr[2 * i + 1]);
+            const now = audioCtx.currentTime + 0.1;
+            this.gain = audioCtx.createGain();
+            this.gain.gain.setValueAtTime(0, now);
+            this.gain.gain.linearRampToValueAtTime(1, now + fade);
+            this.src = audioCtx.createBufferSource();
+            this.src.buffer = buf;
+            this.src.connect(this.gain).connect(music.bus);
+            this.src.start(now);
+            this.end = this.stopAt = now + buf.duration;
+            for (const old of music.songs) if (old !== this && old.stopAt > now + fade) old.fadeOut(now, fade);
+            console.info("simirythm:", song.title, `${Math.round(buf.duration)} s`, song.inst);
+          }, (e) => console.warn("simirythm couldn't make a song:", e));
+        }
+        schedule() {}
+        fadeOut(at, secs) {
+          if (!this.src) return void (this.gone = true);
+          this.gain.gain.cancelScheduledValues(at);
+          this.gain.gain.setValueAtTime(this.gain.gain.value, at);
+          this.gain.gain.linearRampToValueAtTime(0, at + secs);
+          this.stopAt = Math.min(this.stopAt, at + secs);
+        }
+        dispose() {
+          this.gone = true;
+          this.src?.stop();
+          this.src?.disconnect();
+        }
+      }
+      // starts the song for this seed and mood, from the one rendered ahead when it is the same, and renders
+      // the next clock's song while this one plays
+      function playSimi(seed, mood, fade, ahead) {
+        const job = simi.next?.seed === seed ? simi.next.job : simiJob(seed, mood);
+        simi.next = null;
+        music.songs.push(new SimiSong(job, fade));
+        if (ahead) job.then(() => {
+          const n = ahead();
+          if (musicOn()) simi.next = { seed: n.seed, job: simiJob(n.seed, n.mood) };
+        }, () => {});
+      }
       // Saved music settings are checked before use: wrong or missing values fall back to the defaults.
       function vetMusic(m) {
         const num = (v, lo, hi, def) =>
@@ -62033,19 +62185,27 @@
         // the next tick when the screen is off
         music.songs.at(-1).schedule(now + lookahead());
       }
-      function nextSong(fade) {
+      // the song for turn k: its clock, mood and seed
+      function songAt(k) {
         const zs = CONFIG.zones;
-        const z = zs[music.k % zs.length],
+        const z = zs[k % zs.length],
           p = timeParts(z.tz, Date.now()),
           mood = moodAt(z),
-          round = Math.floor(music.k / zs.length);
+          round = Math.floor(k / zs.length);
         const seed = hashStr(
           [z.label, z.lat, z.lon, p.day, p.month, p.h, CONFIG.music.variation, round].join("|"),
         );
+        return { z, p, mood, seed };
+      }
+      function nextSong(fade) {
+        const { z, p, mood, seed } = songAt(music.k);
         music.k++;
         queueMicrotask(() => mediaInfo(true)); // once the title below is set
         music.kaiju = 0;
-        playSheet(LOFI.song(seed, mood), fade);
+        if (music.engine === SIMI_ENGINE) {
+          const k = music.k;
+          playSimi(seed, mood, fade, () => songAt(k));
+        } else playSheet(LOFI.song(seed, mood), fade);
         let when;
         if (mood.alt > 6) when = "by day";
         else if (mood.alt < -6) when = "at night";
@@ -62070,7 +62230,8 @@
           on = COLS.map((c) => c.lastEncounter).find((e) => e && now - e.start < ENCOUNTER_DURATION);
         if (on && !music.kaiju) {
           music.kaiju = on.start;
-          playSheet(LOFI.song(hashStr("kaiju|" + on.start), { kaiju: true, places: false }), 2);
+          if (music.engine === SIMI_ENGINE) playSimi(hashStr("kaiju|" + on.start), { kaiju: true }, 2);
+          else playSheet(LOFI.song(hashStr("kaiju|" + on.start), { kaiju: true, places: false }), 2);
           queueMicrotask(() => mediaInfo(true));
           showTitle("A kaiju is coming!");
         } else if (!on && music.kaiju) nextSong(4);
@@ -62142,7 +62303,8 @@
         if (!audioCtx) return toast("This browser cannot play sound");
         audioCtx.resume().catch(() => {});
         if (!music.bus) music.bus = audioCtx.createGain();
-        if (CONFIG.music.native && nativeMusic()) music.engine = music.wasm ||= wasmEngine();
+        if (PARAMS.has("simi")) music.engine = SIMI_ENGINE;
+        else if (CONFIG.music.native && nativeMusic()) music.engine = music.wasm ||= wasmEngine();
         mediaOut(true);
         music.bus.gain.value = (CONFIG.music.volume / 100) ** 2;
         // start from the first clock but at a random round, so starting twice in an hour gives other songs

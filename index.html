@@ -575,8 +575,13 @@
         stroke-width: 3;
         stroke-linecap: round;
       }
-      .mknob:focus-visible {
+      .mknob:focus-visible,
+      html.remote .mknob:focus {
         outline: 2px solid #ffd27a;
+      }
+      .mknob.held {
+        background: rgba(255, 210, 122, 0.25);
+        border-color: #ffd27a;
       }
       .mknob i {
         font-style: normal;
@@ -62387,11 +62392,12 @@ DMMDAAzDBAAM2wBBvS0LFoA7R+xRuD7sUbg+oozWkjgeCABQIAk=
       }
       // the music's controls drawn into box (the panel or the Music settings); every copy follows every change
       const musicViews = new Set();
+      let heldDial = null; // the dial being turned by clicks or a remote: { el, release }
       function musicControls(box) {
         // a dial: a 270-degree track, the value's arc and a pointer (drawn by show)
         const card = ([key, label, , , , def]) =>
           `<div class="mknob" data-k="${key}" role="slider" tabindex="0" aria-label="${label}"
-            title="${label}: drag up or down, double-tap to put back${def == null ? " on auto" : ""}"><i>${label}</i>
+            title="${label}: drag up or down, or click (OK on a remote) to hold it and click again to let go; double-tap to put back${def == null ? " on auto" : ""}"><i>${label}</i>
             <svg viewBox="0 0 64 64"><circle cx="32" cy="32" r="24" class="track" transform="rotate(135 32 32)"/>
             <circle cx="32" cy="32" r="24" class="arc" transform="rotate(135 32 32)"/>
             <line x1="32" y1="32" x2="32" y2="12" class="tick"/></svg><b></b></div>`;
@@ -62455,22 +62461,47 @@ DMMDAAzDBAAM2wBBvS0LFoA7R+xRuD7sUbg+oozWkjgeCABQIAk=
           const def = KNOBS.find((k) => k[0] === el.dataset.k);
           return [knob(def[0]) ?? (def[2] + def[3]) / 2, def[3] - def[2], def[4]];
         };
+        // Drag a dial, or (for TV remotes, whose pointer can't drag) click it to hold it: then the pointer's
+        // moves turn it until the next click lets go. With the keyboard or a remote's arrows, OK (Enter) holds
+        // the focused dial, the arrows turn it, and OK, Esc or Back let go; until then the arrows move on.
         box.onpointerdown = (ev) => {
           const el = ev.target.closest(".mknob[data-k]");
           if (!el) return;
-          const [v0, range] = from(el),
-            y0 = ev.clientY;
-          el.setPointerCapture(ev.pointerId);
-          el.onpointermove = (e) => turn(el, v0 + ((y0 - e.clientY) / 160) * range);
-          el.onpointerup = el.onpointercancel = () => (el.onpointermove = null);
           ev.preventDefault();
+          const [v0, range] = from(el),
+            y0 = ev.clientY,
+            follow = (e) => turn(el, v0 + ((y0 - e.clientY) / 160) * range);
+          let moved = false;
+          el.setPointerCapture(ev.pointerId);
+          el.onpointermove = (e) => (moved ||= Math.abs(e.clientY - y0) > 4) && follow(e);
+          el.onpointerup = el.onpointercancel = () => {
+            el.onpointermove = el.onpointerup = el.onpointercancel = null;
+            if (!moved) hold(el, () => removeEventListener("pointermove", follow)), addEventListener("pointermove", follow);
+          };
+        };
+        const hold = (el, done = () => {}) => {
+          el.classList.add("held");
+          // the next click anywhere lets go, and does nothing else
+          const click = (e) => (e.stopPropagation(), e.preventDefault(), heldDial?.release());
+          setTimeout(() => addEventListener("pointerdown", click, true));
+          heldDial = {
+            el,
+            release: () => {
+              done();
+              removeEventListener("pointerdown", click, true);
+              el.classList.remove("held");
+              heldDial = null;
+            },
+          };
         };
         box.onkeydown = (ev) => {
           const el = ev.target.closest?.(".mknob[data-k]"),
             dir = { ArrowUp: 1, ArrowRight: 1, ArrowDown: -1, ArrowLeft: -1 }[ev.key];
-          if (!el || !dir) return;
-          const [v, , step] = from(el);
-          turn(el, v + dir * step);
+          if (!el) return;
+          if (heldDial?.el === el && (ev.key === "Enter" || ev.key === " " || ev.key === "Escape")) heldDial.release();
+          else if (ev.key === "Enter" || ev.key === " ") heldDial?.release(), hold(el);
+          else if (dir && heldDial?.el === el) turn(el, from(el)[0] + dir * from(el)[2]);
+          else return;
           ev.preventDefault();
           ev.stopPropagation();
         };
@@ -64834,7 +64865,7 @@ DMMDAAzDBAAM2wBBvS0LFoA7R+xRuD7sUbg+oozWkjgeCABQIAk=
       const ARROWS = { ArrowUp: [0, -1], ArrowDown: [0, 1], ArrowLeft: [-1, 0], ArrowRight: [1, 0] };
       function focusables() {
         const root = modal.classList.contains("hidden") ? $("#controls") : modal;
-        return [...root.querySelectorAll("button, input, select, textarea, a[href], summary")].filter(
+        return [...root.querySelectorAll("button, input, select, textarea, a[href], summary, .mknob[data-k]")].filter(
           (el) =>
             !el.disabled &&
             el.getClientRects().length &&
@@ -64941,6 +64972,7 @@ DMMDAAzDBAAM2wBBvS0LFoA7R+xRuD7sUbg+oozWkjgeCABQIAk=
       });
       // Back on the remote: true when the page used it (closed settings or hid the buttons)
       window.tvBack = () => {
+        if (heldDial) return (heldDial.release(), true); // Back lets go of a music dial first
         if (!modal.classList.contains("hidden")) return (closeSettings(), true);
         if (!document.body.classList.contains("idle") || $("#controls").contains(document.activeElement)) {
           document.activeElement?.blur();

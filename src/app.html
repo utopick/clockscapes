@@ -24499,7 +24499,8 @@ DMMEAAzbAEG9LQsWgDtH7FG4PuxRuD6ijNaSOB4IAFAgCQ==
         }
       })();
       LOFI.setRecorded(Array.isArray(musicKnobs.recorded) ? musicKnobs.recorded : []);
-      const simiOn = () => PARAMS.has("simi") || musicKnobs.engine === "simirythm";
+      // the panel's choice, else ?simi in the address
+      const simiOn = () => (musicKnobs.engine ? musicKnobs.engine === "simirythm" : PARAMS.has("simi"));
       const knob = (key) => {
         const v = musicKnobs[key],
           def = KNOBS.find((k) => k[0] === key);
@@ -24542,7 +24543,7 @@ DMMEAAzbAEG9LQsWgDtH7FG4PuxRuD6ijNaSOB4IAFAgCQ==
         box.innerHTML =
           `<b>Music</b> <small>(M closes)</small>
           <label style="display:block;margin:8px 0">Engine <select id="mpEngine">
-            <option value="">Clockscapes</option><option value="simirythm">simirythm (test, this computer only)</option>
+            <option value="clockscapes">Clockscapes</option><option value="simirythm">simirythm (test, this computer only)</option>
           </select></label>
           <p style="margin:10px 0 2px"><b>Tone</b> <small>(changes the song playing)</small></p>` +
           TONE_KNOBS.map(row).join("") +
@@ -24562,7 +24563,7 @@ DMMEAAzbAEG9LQsWgDtH7FG4PuxRuD6ijNaSOB4IAFAgCQ==
         document.body.append(box);
         const save = () => localStorage.setItem("clockscapes.music.panel", JSON.stringify(musicKnobs));
         const show = () => {
-          $("#mpEngine").value = simiOn() ? "simirythm" : "";
+          $("#mpEngine").value = simiOn() ? "simirythm" : "clockscapes";
           $("#mpSimi").hidden = !simiOn();
           $("#mpOwn").hidden = simiOn();
           $("#mpStyle").value = styles.includes(musicKnobs.style) ? musicKnobs.style : "region";

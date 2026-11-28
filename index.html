@@ -63203,6 +63203,28 @@ DMMDAAzDBAAM2wBBvS0LFoA7R+xRuD7sUbg+oozWkjgeCABQIAk=
           this.nextBolt = 0;
           this.bolt = null;
         }
+        // The building at column x: the run of columns around it whose roofs are level (a step of more than
+        // one pixel ends it), at most 20 pixels each way; null where nothing stands. [first, last column]
+        // shortcut: read from the finished picture's roofline, so buildings of one height side by side light
+        // up as one; a scene that kept its buildings' boxes could light exactly the one tapped.
+        building(x) {
+          const r = this.roof,
+            G = this.G,
+            up = (i) => r[i] < G - 1;
+          if (!r || !up(x)) return null;
+          let a = x,
+            b = x;
+          while (a > 0 && x - a < 20 && up(a - 1) && Math.abs(r[a - 1] - r[a]) <= 1) a--;
+          while (b < this.W - 1 && b - x < 20 && up(b + 1) && Math.abs(r[b + 1] - r[b]) <= 1) b++;
+          // a spire, a mast or a lamp: the building it stands on, up to the taller roof beside it
+          const nb = [r[a - 1], r[b + 1]].filter((v) => v != null && v < G - 1);
+          if (b - a < 2 && nb.length) {
+            const level = Math.min(...nb) + 1;
+            while (a > 0 && x - a < 20 && r[a - 1] <= level) a--;
+            while (b < this.W - 1 && b - x < 20 && r[b + 1] <= level) b++;
+          }
+          return [a, b];
+        }
         resize() {
           const r = this.el.getBoundingClientRect();
           const compact = r.width > r.height * 1.3; // a wide, low band (stacked rows on a phone)
@@ -63497,10 +63519,13 @@ DMMDAAzDBAAM2wBBvS0LFoA7R+xRuD7sUbg+oozWkjgeCABQIAk=
           // The sky's horizon is the city's roofline (the middle roof height, from the finished scene), so a
           // low sun or moon rises from behind the rooftops instead of the street.
           const roofs = [];
-          for (let x = 0; x < W; x += 2) {
+          // every column's top drawn pixel (G where nothing stands): the buildings a tap plays (building())
+          this.roof = new Int16Array(W);
+          for (let x = 0; x < W; x++) {
             let y = 0;
             while (y < G && !px[(y * W + x) * 4 + 3]) y++;
-            roofs.push(y);
+            this.roof[x] = y;
+            if (x % 2 === 0) roofs.push(y);
           }
           const HZ = roofs.sort((a, b) => a - b)[roofs.length >> 1];
           // sun
@@ -63894,6 +63919,15 @@ DMMDAAzDBAAM2wBBvS0LFoA7R+xRuD7sUbg+oozWkjgeCABQIAk=
             this.flipWindow(e);
           }
           g.drawImage(this.fg, 0, 0);
+          // a tapped building's outline lights up and fades (tapBuilding)
+          this.glows = (this.glows || []).filter((gl) => t - gl.t0 < 700);
+          for (const { a, b, t0 } of this.glows) {
+            const r = this.roof;
+            g.fillStyle = `rgba(255, 226, 150, ${(1 - (t - t0) / 700).toFixed(2)})`;
+            for (let x = a; x <= b; x++) g.fillRect(x, r[x] - 1, 1, 1);
+            g.fillRect(a - 1, r[a], 1, G - r[a]);
+            g.fillRect(b + 1, r[b], 1, G - r[b]);
+          }
           drawWheels(g, e, REDUCED_MOTION.matches ? 0 : t);
           drawBeams(g, e, REDUCED_MOTION.matches ? 0 : t);
           // water shimmer
@@ -65015,15 +65049,26 @@ DMMDAAzDBAAM2wBBvS0LFoA7R+xRuD7sUbg+oozWkjgeCABQIAk=
         for (const column of COLS)
           column.manualEncounter = { start, ...selectEncounter(Math.random), ...forced };
       }
+      function tapBuilding(ev) {
+        const all = $("#cols").getBoundingClientRect(),
+          col = COLS.find((c) => c.el.contains(ev.target)),
+          cr = col?.el.getBoundingClientRect(),
+          x = col && Math.floor((ev.clientX - cr.left) / col.P),
+          span = col?.building(x);
+        // the note: where the building's middle is across all the clocks (where the tap is, with no building)
+        const mid = span ? cr.left + ((span[0] + span[1] + 1) / 2) * col.P : ev.clientX;
+        if (!music.songs.at(-1).tap((mid - all.left) / all.width, 1 - (ev.clientY - all.top) / all.height)) return false;
+        if (span) col.glows = [...(col.glows || []), { a: span[0], b: span[1], t0: performance.now() }];
+        return true;
+      }
       const TAP_GOAL = 20,
         TAP_WINDOW = 60000;
       let taps = [];
       $("#cols").addEventListener("pointerdown", (ev) => {
         if (!ev.isPrimary || !modal.classList.contains("hidden")) return;
-        // while Lo-fi Lounge plays, the clocks are its keyboard (LoungeSong.tap), and those taps are music
-        const r = $("#cols").getBoundingClientRect();
-        if (musicOn() && music.songs.at(-1)?.tap?.((ev.clientX - r.left) / r.width, 1 - (ev.clientY - r.top) / r.height))
-          return;
+        // while Lo-fi Lounge plays, the buildings are its keyboard (LoungeSong.tap): the one tapped plays the
+        // note of where it stands and its outline lights up; those taps are music, not monster calls
+        if (musicOn() && music.songs.at(-1)?.tap && tapBuilding(ev)) return;
         const now = Date.now();
         taps = taps.filter((t) => now - t < TAP_WINDOW);
         taps.push(now);

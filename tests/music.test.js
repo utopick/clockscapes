@@ -417,15 +417,23 @@ test("the native engine plays every voice of the regional styles and the kaiju s
 
 // The sampled instruments (script#lofi-samples): the page hands them to the native engine with each song
 // ("@smp" lines), and the engine plays the recorded note nearest each one at the right pitch.
-test("the native engine plays the page's recorded bagpipe, guitar and piano in tune, with the synth as a fallback", () => {
+test("the native engine plays the page's recorded instruments in tune, with the synth as a fallback", () => {
   const json = html.match(/<script id="lofi-samples"[^>]*>([\s\S]*?)<\/script>/)[1],
     S = vm.runInNewContext(code + "\nLOFI", { document: { getElementById: () => ({ textContent: json }) } }),
     bank = JSON.parse(json);
-  assert.deepStrictEqual(Object.keys(bank).sort(), ["gaita", "grand", "spanish"]);
+  // the bagpipe, the Spanish guitar, the grand, and every set a voice can play recorded (the music panel's choice)
+  const sets = [...new Set(["gaita", "grand", "spanish", ...Object.values(S.RECORDED).map((u) => u[0])])].sort();
+  assert.deepStrictEqual(Object.keys(bank).sort(), sets);
   for (const notes of Object.values(bank))
     for (const [root, a, b, data] of notes)
-      assert.ok(root > 40 && root < 90 && a <= b && b <= (data.length / 4) * 3, `${root} ${a} ${b}`);
+      assert.ok(root > 20 && root < 100 && a <= b && b <= (data.length / 4) * 3, `${root} ${a} ${b}`);
+  // synthesized unless picked: then the song says which set plays the voice ("@use") and carries its notes
   assert.strictEqual(S.sampleLines(new Set(["gaita", "keys"])).length, bank.gaita.length);
+  S.setRecorded(["keys"]);
+  const lines = S.sampleLines(new Set(["gaita", "keys"]));
+  assert.strictEqual(lines.length, 1 + bank.gaita.length + bank.epiano.length);
+  assert.ok(lines[0].startsWith("@use keys epiano "));
+  S.setRecorded(["keys", "vibes"]);
   assert.strictEqual(LOFI.sampleLines(new Set(["gaita"])).length, 0, "no samples without the page");
 
   const wasm = Buffer.from(html.match(/<script id="lofi-wasm"[^>]*>([\s\S]*?)<\/script>/)[1], "base64");
@@ -448,22 +456,26 @@ test("the native engine plays the page's recorded bagpipe, guitar and piano in t
     }
     return pcm;
   }
-  // the strongest period between 150 and 1000 Hz, by autocorrelation
+  // the period between 150 and 1000 Hz, by autocorrelation: the first peak nearly as strong as the strongest,
+  // since a sound rich in harmonics (the electric piano) repeats as strongly at twice its period
   function pitch(x) {
-    let best = 0,
-      lag = 0;
-    for (let l = 48; l <= 320; l++) {
+    const r = [];
+    for (let l = 0; l <= 321; l++) {
       let s = 0;
       for (let i = 0; i < 9600; i++) s += x[i] * x[i + l];
-      if (s > best) ((best = s), (lag = l));
+      r[l] = s;
     }
-    return 48000 / lag;
+    const best = Math.max(...r.slice(48, 321));
+    for (let l = 48; l <= 320; l++) if (r[l] > 0.85 * best && r[l] >= r[l - 1] && r[l] >= r[l + 1]) return 48000 / l;
+    return 0;
   }
   const head = "80 20000 1 0 3 0 0 0.5 0 0 0 0 0 0 3";
   for (const [voice, n, hz] of [
     ["gaita", 69, 440],
     ["spanish", 57, 220],
     ["grand", 64, 329.6],
+    ["keys", 64, 329.6], // the recorded electric piano
+    ["vibes", 69, 440], // the vibraphone
   ]) {
     const call = `${voice} ${n} 0.1 2 0.1`,
       sampled = render([head, ...S.sampleLines(new Set([voice])), call].join("\n"), 1.2),

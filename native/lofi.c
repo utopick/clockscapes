@@ -135,6 +135,10 @@ enum { TONE, BUS, AMB };
 typedef struct { double t; char name[12]; float a[4]; uint8_t lane; } Ev; // t: when it plays, from the song's start
 typedef struct { uint8_t buf, fader; int pos; Bq f; float gain, swell, hz; } Bed;
 #define LANES 5 // the Player's lanes: 0 none (and the tape's low-pass), 1 chords, 2 lead, 3 regional parts, 4 pads
+// a recorded instrument in place of a voice ("@use" lines, the page's LOFI.RECORDED and the music panel's choice):
+// the sample set, its loudness, how long it rings past the note, its fade, a low-pass (0 none), whether it is a drum
+// (played at its own pitch, from (time, velocity)) and whether it goes to the bus (dry, like the bass and drums)
+typedef struct { char voice[12], set[12]; float gain, ring, tail, lp, shift; uint8_t drum, bus; } Use; // shift: semitones
 typedef struct {
   int id, used, nev, next, nbed;
   double start, stopAt, end;
@@ -155,6 +159,8 @@ typedef struct {
   Bq lf[LANES][2], ap[2];
   Param lhz[LANES];
   int lanes; // the lanes in use, a bit each
+  Use use[48];
+  int nuse;
 } Song;
 
 // the phaser and its water bed, as the Player's PH_* and WATER in index.html
@@ -307,7 +313,8 @@ static Voice *duo(Ctx c, int dest, int wave, float f, double t, double end, floa
 
 // ---- the sampled instruments: the page sends them with a song ("@smp" lines, from script#lofi-samples) ----
 typedef struct { char name[12]; float root; int a, b, n; float *pcm; } Smp; // a, b: the loop (0 0 for none)
-static Smp SM[16];
+#define MAXSMP 160
+static Smp SM[MAXSMP];
 static int nsm;
 #define GAITA 0.85f
 #define SPANISH 2.0f
@@ -318,12 +325,12 @@ static float ulaw(int u) { // G.711 mu-law to -1..1, as the page's ULAW
   return (u & 0x80 ? 0x84 - x : x - 0x84) / 32768.0f;
 }
 // Player.sample: the note nearest n, played faster or slower, looped while held. 0 when there is none.
-static int sampler(Ctx c, const char *name, float n, double t, float dur, float vel, float attack, float tail, float lp) {
+static int sampler(Ctx c, const char *name, float n, double t, float dur, float vel, float attack, float tail, float lp, int dest) {
   int best = -1;
   for (int i = 0; i < nsm; i++)
     if (!strcmp(SM[i].name, name) && (best < 0 || fabsf(SM[i].root - n) < fabsf(SM[best].root - n))) best = i;
   if (best < 0) return 0;
-  Voice *v = nv(c.k, TONE, t, t + dur + tail * 8);
+  Voice *v = nv(c.k, dest, t, t + dur + tail * 8);
   if (!v) return 1;
   v->freq.v0 = hz(n);
   src(v, 0, SMP, 11025 / hz(SM[best].root))->smp = (uint8_t)best;
@@ -343,6 +350,17 @@ static void play(Ctx c, const Ev *e) {
   Voice *v;
   laneNow = e->lane;
 #define IS(s) !strcmp(m, s)
+  // a voice the song plays recorded: a drum from (time, velocity), a note from (note, time, length, velocity);
+  // the bass voices have no velocity. Without its samples the voice is synthesized as usual.
+  for (int i = 0; i < S[c.k]->nuse; i++) {
+    const Use *u = &S[c.k]->use[i];
+    if (strcmp(u->voice, m)) continue;
+    int dest = u->bus ? BUS : TONE;
+    if (u->drum ? sampler(c, u->set, 60, T, u->ring, a[1] * u->gain, 0.001f, u->tail, u->lp, dest)
+                : sampler(c, u->set, n + u->shift, t, dur + u->ring, (vel > 0 ? vel : 0.6f) * u->gain, 0.004f, u->tail, u->lp, dest))
+      return;
+    break;
+  }
   if (IS("bright")) { // (time, lane, hz, time constant): Player.bright, from wherever the low-pass is now
     int l = (int)a[1];
     if (l < 0 || l >= LANES) return;
@@ -362,7 +380,7 @@ static void play(Ctx c, const Ev *e) {
   else if (IS("kalimba")) fmv(c, n, t, fminf(dur, 0.5f), vel * 1.1f, 5.4f, 0.7f, 0.02f);
   else if (IS("flute")) wind(c, n - 12, t, dur, vel * 0.9f, SINE, 0, 0, 0.15f, 25, 10, 0.006f);
   // the recorded piano rings to its own end; without samples it is the felt piano
-  else if (IS("grand") && sampler(c, "grand", n, t, 2.2f, vel * GRAND, 0.004f, 0.3f, 1600)) {
+  else if (IS("grand") && sampler(c, "grand", n, t, 2.2f, vel * GRAND, 0.004f, 0.3f, 1600, TONE)) {
   } else if (IS("felt") || IS("grand")) {
     if (!(v = nv(c.k, TONE, t, t + dur + 2.5))) return;
     v->freq.v0 = hz(n);
@@ -448,9 +466,9 @@ static void play(Ctx c, const Ev *e) {
   else if (IS("reed")) wind(c, n, t, dur, vel * 0.7f, SQR, 1300, 2.5f, 0.06f, 25, 12, 0);
   else if (IS("sax")) wind(c, n - 12, t, dur, vel * 0.9f, SAW, 1000, 0.9f, 0.04f, 30, 15, 0.01f);
   else if (IS("gaita")) {
-    if (!sampler(c, "gaita", n, t, dur, vel * GAITA, 0.02f, 0.06f, 0)) wind(c, n, t, dur, vel * 0.9f, SAW, 1600, 1.8f, 0.01f, 0, 0, 0);
+    if (!sampler(c, "gaita", n, t, dur, vel * GAITA, 0.02f, 0.06f, 0, TONE)) wind(c, n, t, dur, vel * 0.9f, SAW, 1600, 1.8f, 0.01f, 0, 0, 0);
   } else if (IS("spanish")) {
-    if (!sampler(c, "spanish", n, t, dur + 0.4f, vel * SPANISH, 0.003f, 0.15f, 0)) plk(c, n, t, vel * 1.4f, SAW, 2200, 0.6f);
+    if (!sampler(c, "spanish", n, t, dur + 0.4f, vel * SPANISH, 0.003f, 0.15f, 0, TONE)) plk(c, n, t, vel * 1.4f, SAW, 2200, 0.6f);
   } else if (IS("pipes")) wind(c, n, t, dur, vel * 0.9f, SAW, 1600, 1.8f, 0.01f, 0, 0, 0);
   else if (IS("fife")) wind(c, n, t, dur, vel * 0.8f, TRI, 0, 0, 0.07f, 0, 10, 0.01f);
   else if (IS("shaku")) wind(c, n, t, dur, vel * 0.9f, SINE, 0, 0, 0.1f, 60, 15, 0.03f);
@@ -810,7 +828,7 @@ static void loadSample(const char *p) {
   int k = 0;
   if (sscanf(p, "%11s %f %d %d %n", m.name, &m.root, &m.a, &m.b, &k) < 4 || !k) return;
   pthread_mutex_lock(&lock);
-  int have = nsm == 16;
+  int have = nsm == MAXSMP;
   for (int i = 0; i < nsm; i++) have |= !strcmp(SM[i].name, m.name) && SM[i].root == m.root;
   pthread_mutex_unlock(&lock);
   if (have) return;
@@ -827,7 +845,7 @@ static void loadSample(const char *p) {
   if (m.b > m.n || m.a >= m.b) m.a = m.b = 0;
   // filled in before it is counted: the audio thread only reads the first nsm
   pthread_mutex_lock(&lock);
-  if (nsm < 16) SM[nsm++] = m;
+  if (nsm < MAXSMP) SM[nsm++] = m;
   else free(m.pcm);
   pthread_mutex_unlock(&lock);
 #ifdef __ANDROID__
@@ -868,6 +886,12 @@ void lofi_start(int id, const char *text, float delay, float fade) {
     p += n;
     if (e.name[0] == '@') { // a sample the song uses, before its voice calls
       if (!strcmp(e.name, "@smp")) loadSample(p);
+      // "@use voice set gain ring tail lowpass shift drum bus"
+      Use u = {0};
+      int drum = 0, bus = 0;
+      if (!strcmp(e.name, "@use") && s->nuse < 48 &&
+          sscanf(p, "%11s %11s %f %f %f %f %f %d %d", u.voice, u.set, &u.gain, &u.ring, &u.tail, &u.lp, &u.shift, &drum, &bus) == 9)
+        u.drum = (uint8_t)drum, u.bus = (uint8_t)bus, s->use[s->nuse++] = u;
       continue;
     }
     if (!strcmp(e.name, "lane")) { // the lane of the calls that follow

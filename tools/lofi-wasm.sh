@@ -1,5 +1,5 @@
 #!/bin/sh
-# Builds the music engine (native/lofi.c) as WebAssembly into index.html's script#lofi-wasm, which
+# Builds the music engine (native/lofi.c) as WebAssembly into src/app.html's script#lofi-wasm (then tools/build.py), which
 # browsers play the music with. Run it after any change to lofi.c; tests/music.test.js fails until you do.
 # Needs Emscripten (on a Mac: brew install emscripten). Run: sh tools/lofi-wasm.sh
 set -e
@@ -15,11 +15,12 @@ wasm = open(sys.argv[1], "rb").read()
 stamp = hashlib.sha256(open("native/lofi.c", "rb").read()).hexdigest()[:16]
 b64 = base64.b64encode(wasm).decode()
 body = "\n".join(b64[i : i + 100] for i in range(0, len(b64), 100))
-html = open("index.html").read()
+html = open("src/app.html").read()  # index.html is built from it
 block = f'<script id="lofi-wasm" type="application/octet-stream" data-c="{stamp}">\n{body}\n    </script>'
 html, n = re.subn(r'<script id="lofi-wasm"[^>]*>.*?</script>', lambda m: block, html, flags=re.S)
 if n != 1:
-    sys.exit("index.html has no script#lofi-wasm")
-open("index.html", "w").write(html)
+    sys.exit("src/app.html has no script#lofi-wasm")
+open("src/app.html", "w").write(html)
 print(f"script#lofi-wasm: {len(wasm)} bytes of WebAssembly from lofi.c {stamp}")
 PY
+python3 tools/build.py

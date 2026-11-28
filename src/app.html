@@ -24434,6 +24434,9 @@ DMMEAAzbAEG9LQsWgDtH7FG4PuxRuD6ijNaSOB4IAFAgCQ==
       const SIMI_STYLES = ["lofi", "rock", "pop", "synth", "downtempo", "tavern", "acoustic", "jazz", "punk", "anime",
         "funk", "electronic", "reggae", "hiphop", "classical", "ambient", "blues", "celtic"];
       // Clockscapes' regions (LOFI's STYLES) as simirythm style mixes; any other region is plain lo-fi
+      // too loud for a clock (simirythm's anime is rock with a distorted guitar): kept in SIMI_STYLES (its order is
+      // simirythm's controls), left out of the panel and the regions' mixes
+      const SIMI_TAME = SIMI_STYLES.filter((st) => !["rock", "punk", "anime"].includes(st));
       const SIMI_MIX = {
         celtic: { celtic: 0.6, lofi: 0.4 },
         galicia: { celtic: 0.6, tavern: 0.2, lofi: 0.2 },
@@ -24441,7 +24444,7 @@ DMMEAAzbAEG9LQsWgDtH7FG4PuxRuD6ijNaSOB4IAFAgCQ==
         rioja: { acoustic: 0.5, tavern: 0.2, lofi: 0.3 },
         soul: { funk: 0.4, lofi: 0.4, hiphop: 0.2 },
         techno: { electronic: 0.7, synth: 0.3 },
-        japan: { lofi: 0.6, anime: 0.2, ambient: 0.2 },
+        japan: { lofi: 0.7, ambient: 0.3 },
         india: { lofi: 0.5, ambient: 0.3, acoustic: 0.2 },
         china: { lofi: 0.5, ambient: 0.3, acoustic: 0.2 },
         hijaz: { lofi: 0.5, ambient: 0.3, acoustic: 0.2 },
@@ -24479,14 +24482,14 @@ DMMEAAzbAEG9LQsWgDtH7FG4PuxRuD6ijNaSOB4IAFAgCQ==
         ["energy", "Energy", 0, 1, 0.01, null],
         ["valence", "Sad to happy", 0, 1, 0.01, null],
         ["dark", "Dark", 0, 1, 0.01, null],
-        ["ambient", "Ambient", 0, 1, 0.01, null],
+        ["ambient", "Ambient", 0, 1, 0.01, 0.29],
         ["reverb", "Space", 0, 1, 0.01, null],
-        ["lofi", "Tape", 0, 1, 0.01, null],
+        ["lofi", "Tape", 0, 1, 0.01, 0.8],
         ["grit", "Grit", 0, 1, 0.01, null],
-        ["bright", "Brightness", 0, 1, 0.01, null],
-        ["swing", "Swing", 0, 0.5, 0.01, null],
-        ["density", "Busy lead", 0, 1, 0.01, null],
-        ["bpm", "Tempo", 50, 140, 1, null],
+        ["bright", "Brightness", 0, 1, 0.01, 0.82],
+        ["swing", "Swing", 0, 0.5, 0.01, 0.3],
+        ["density", "Busy lead", 0, 1, 0.01, 0.41],
+        ["bpm", "Tempo", 50, 140, 1, 65],
         ["variation", "Variation", 0, 1, 0.01, 0.4],
       ];
       const KNOBS = [...TONE_KNOBS, ...SIMI_KNOBS];
@@ -24498,7 +24501,9 @@ DMMEAAzbAEG9LQsWgDtH7FG4PuxRuD6ijNaSOB4IAFAgCQ==
           return {};
         }
       })();
-      LOFI.setRecorded(Array.isArray(musicKnobs.recorded) ? musicKnobs.recorded : []);
+      // every recorded instrument unless the panel picked otherwise
+      const recordedPick = () => (Array.isArray(musicKnobs.recorded) ? musicKnobs.recorded : Object.keys(LOFI.RECORDED));
+      LOFI.setRecorded(recordedPick());
       // the panel's choice, else ?simi in the address
       const simiOn = () => (musicKnobs.engine ? musicKnobs.engine === "simirythm" : PARAMS.has("simi"));
       const knob = (key) => {
@@ -24533,7 +24538,7 @@ DMMEAAzbAEG9LQsWgDtH7FG4PuxRuD6ijNaSOB4IAFAgCQ==
         box.style.cssText =
           "position:fixed;right:12px;top:12px;z-index:99;width:300px;max-height:calc(100vh - 24px);overflow:auto;" +
           "background:rgba(14,16,24,.92);color:#eee;font:13px system-ui;padding:12px;border-radius:10px";
-        const styles = ["region", ...SIMI_STYLES],
+        const styles = ["region", ...SIMI_TAME],
           row = ([key, label, min, max, step, def]) =>
             `<label style="display:grid;grid-template-columns:1fr 46px 38px;gap:4px;align-items:center;margin:4px 0">
               <span>${label}</span><output id="mpV-${key}"></output>
@@ -24568,7 +24573,7 @@ DMMEAAzbAEG9LQsWgDtH7FG4PuxRuD6ijNaSOB4IAFAgCQ==
           $("#mpOwn").hidden = simiOn();
           $("#mpStyle").value = styles.includes(musicKnobs.style) ? musicKnobs.style : "region";
           for (const el of box.querySelectorAll("[data-rec]"))
-            el.checked = (musicKnobs.recorded || []).includes(el.dataset.rec);
+            el.checked = recordedPick().includes(el.dataset.rec);
           for (const [key, , , , , def] of KNOBS) {
             const auto = def == null && typeof musicKnobs[key] !== "number",
               v = knob(key);
@@ -24616,7 +24621,7 @@ DMMEAAzbAEG9LQsWgDtH7FG4PuxRuD6ijNaSOB4IAFAgCQ==
           const engine = musicKnobs.engine;
           for (const k of Object.keys(musicKnobs)) delete musicKnobs[k];
           if (engine) musicKnobs.engine = engine; // the engine stays: RESET is for the knobs
-          recorded([]);
+          LOFI.setRecorded(recordedPick());
           save();
           show();
           if (music.eq) musicIn();
@@ -24626,7 +24631,7 @@ DMMEAAzbAEG9LQsWgDtH7FG4PuxRuD6ijNaSOB4IAFAgCQ==
       // simirythm's controls (src/simi.h's NCONTROL numbers, -1 for "as the cards have it") from a mood, with
       // the panel's knobs over them
       function simiControls(mood) {
-        const style = SIMI_STYLES.includes(musicKnobs.style) ? musicKnobs.style : null,
+        const style = SIMI_TAME.includes(musicKnobs.style) ? musicKnobs.style : null,
           mix = mood.kaiju ? { classical: 0.5, synth: 0.5 } : style ? { [style]: 1 } : SIMI_MIX[mood.region] || { lofi: 1 },
           night = mood.night || 0,
           rain = mood.rain || 0;
@@ -24634,7 +24639,7 @@ DMMEAAzbAEG9LQsWgDtH7FG4PuxRuD6ijNaSOB4IAFAgCQ==
           energy = mood.kaiju ? 0.8 : 0.55 - night * 0.2,
           dark = mood.kaiju ? 0.9 : mood.region === "dungeon" ? 0.8 : -1,
           ambient = mood.kaiju ? -1 : night > 0.8 ? 0.25 : -1;
-        const k = (key, auto) => (typeof musicKnobs[key] === "number" ? knob(key) : auto);
+        const k = (key, auto) => knob(key) ?? auto; // the panel's value, its default, else the mood's
         // variation base bpm swing energy density seconds reverb lofi grit bright meter minor key valence dark ambient
         return [knob("variation"), -1, k("bpm", -1), k("swing", -1), k("energy", energy), k("density", -1), 150,
           k("reverb", rain ? 0.55 : -1), k("lofi", rain ? 0.7 : -1), k("grit", -1), k("bright", -1), -1, -1, -1,

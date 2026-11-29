@@ -26836,9 +26836,9 @@ DMMDAAzDBAAM2wBBvS0LFoA7R+xRuD7sUbg+oozWkjgeCABQIAk=
           if ($("#controls").contains(document.activeElement)) document.activeElement.blur();
         }, 3000);
       }
-      addEventListener("mousemove", poke);
-      addEventListener("mousedown", poke);
-      addEventListener("touchstart", poke, { passive: true });
+      // a tap that played a building leaves the buttons hidden, so they never cover the lowest city's buildings
+      addEventListener("pointermove", (ev) => ev.pointerType === "mouse" && poke());
+      addEventListener("pointerdown", (ev) => ev.playedBuilding || poke());
       document.body.classList.add("idle");
 
       // ---- wake lock (keep the screen on) ----
@@ -27588,7 +27588,7 @@ DMMDAAzDBAAM2wBBvS0LFoA7R+xRuD7sUbg+oozWkjgeCABQIAk=
         // while Lo-fi Lounge plays, the buildings are its keyboard (LoungeSong.tap): the one tapped plays the
         // note of where it stands and its outline lights up; those taps are music, not monster calls (taps
         // anywhere else still are)
-        if (musicOn() && music.songs.at(-1)?.tap && tapBuilding(ev)) return;
+        if (musicOn() && music.songs.at(-1)?.tap && tapBuilding(ev)) return void (ev.playedBuilding = true);
         const now = Date.now();
         taps = taps.filter((t) => now - t < TAP_WINDOW);
         taps.push(now);

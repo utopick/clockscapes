@@ -509,23 +509,6 @@
         outline-offset: 2px;
       }
       /* the music's knobs (musicControls), as TUNE.Pocket's: a card with its name, value and a slider */
-      #musicPanel {
-        position: fixed;
-        right: 12px;
-        top: 12px;
-        z-index: 99;
-        width: min(340px, 92vw);
-        max-height: calc(100vh - 24px);
-        overflow: auto;
-        box-sizing: border-box;
-        background: #0d1030;
-        color: #e8ecff;
-        border: 3px solid #ffd27a;
-        box-shadow: 6px 6px 0 #000;
-        padding: 12px;
-        font: 13px system-ui;
-        accent-color: #ffd27a;
-      }
       .mhead {
         margin: 12px 0 4px;
       }
@@ -1237,8 +1220,7 @@
             </fieldset>
             <fieldset>
               <legend>Sound</legend>
-              <p class="hint">The engine, the tone and the instruments. Double-tap a knob to put it back. The M key
-                opens the same knobs over the clocks.</p>
+              <p class="hint">The instruments, the tone and the song. Double-tap a knob to put it back.</p>
               <div id="musicKnobs"></div>
             </fieldset>
             <fieldset>
@@ -1303,8 +1285,8 @@
                 title="Clockscapes plays the older music with its own engine, written in C, which uses far less of the processor and the battery. Lo-fi Lounge is the new music, played by the web page"
                 >Sound engine<small>Clockscapes is lighter on the battery, Lo-fi Lounge is the new music.</small>
                 <select name="musicNative">
-                  <option value="1">Clockscapes</option>
                   <option value="0">Lo-fi Lounge</option>
+                  <option value="1">Clockscapes</option>
                 </select></label
               >
             </fieldset>
@@ -9097,7 +9079,7 @@ DMMDAAzDBAAM2wBBvS0LFoA7R+xRuD7sUbg+oozWkjgeCABQIAk=
       };
       let CONFIG = structuredClone(DEFAULT_CONFIG);
       // the version shown in LICENSE; android/app/build.gradle.kts has the same versionName (a test checks it)
-      const APP_VERSION = "1.6.0";
+      const APP_VERSION = "1.7.0";
       const PARAMS = new URLSearchParams(location.search); // debug parameters, see the comment at the top of the script
 
       // ==== Time helpers ====
@@ -62449,7 +62431,7 @@ DMMDAAzDBAAM2wBBvS0LFoA7R+xRuD7sUbg+oozWkjgeCABQIAk=
           music.engine.stop(this.id);
         }
       }
-      // The music's knobs, in the Music settings and in the hidden panel (the M key), the same controls in both:
+      // The music's knobs, in the Music settings (an earlier hidden panel on the M key is gone):
       // the engine (Lo-fi Lounge by default, or Clockscapes' own), the tone (low cut, bass, treble, loudness: the
       // song playing changes at once), the kick, the Lounge's instruments and knobs, and which of Clockscapes'
       // voices play recorded instruments (from the next song). A knob on auto keeps what the seed, the clock or the
@@ -62514,7 +62496,7 @@ DMMDAAzDBAAM2wBBvS0LFoA7R+xRuD7sUbg+oozWkjgeCABQIAk=
         gain.gain.setTargetAtTime(10 ** (knob("gain") / 20), at, 0.05);
         return hp;
       }
-      // the music's controls drawn into box (the panel or the Music settings); every copy follows every change
+      // the music's controls drawn into box (the Music settings); every copy follows every change
       const musicViews = new Set();
       let heldDial = null; // the dial being turned by clicks or a remote: { el, release }
       function musicControls(box) {
@@ -62644,16 +62626,6 @@ DMMDAAzDBAAM2wBBvS0LFoA7R+xRuD7sUbg+oozWkjgeCABQIAk=
           }
         };
         return show;
-      }
-      // the hidden panel (the M key opens and closes it)
-      function musicPanel() {
-        const old = $("#musicPanel");
-        if (old) return void (musicViews.delete(old.show), old.remove());
-        const box = document.createElement("div");
-        box.id = "musicPanel";
-        box.innerHTML = '<b>Music</b> <small>(M closes)</small><div></div>';
-        document.body.append(box);
-        box.show = musicControls(box.lastChild);
       }
       // Lo-fi Lounge (TP/lofi-lounge) as a song: its music writer (script#lounge) bar by bar, played like its page
       // plays it (a synthesized Rhodes and kick, the recorded bass, vibes and drums, a tape of saturation, a warmth
@@ -62985,7 +62957,9 @@ DMMDAAzDBAAM2wBBvS0LFoA7R+xRuD7sUbg+oozWkjgeCABQIAk=
           nf: Object.fromEntries(
             ["drift", "breathe", "swell", "phaser"].map((k) => [k, m?.nf?.[k] !== false]),
           ),
-          native: m?.native !== false, // the app's native engine unless Browser was picked (the web ignores it)
+          // the Android app's own (native) engine with Clockscapes' older music, only when picked; Lo-fi Lounge
+          // otherwise (an older "native" setting is ignored: everyone moved to the Lounge in 1.7.0)
+          oldEngine: m?.oldEngine === true,
         };
       }
       // What the music should feel like at clock z now: night 0..1 (0 by day, 1 from 6 degrees below the
@@ -63161,7 +63135,7 @@ DMMDAAzDBAAM2wBBvS0LFoA7R+xRuD7sUbg+oozWkjgeCABQIAk=
         }
         if (musicOn()) return;
         music.engine = null;
-        if (CONFIG.music.native && window.ClockscapesAndroid?.nativeMusic?.()) {
+        if (CONFIG.music.oldEngine && window.ClockscapesAndroid?.nativeMusic?.()) {
           music.engine = ANDROID_ENGINE;
           window.ClockscapesAndroid.musicVolume((CONFIG.music.volume / 100) ** 2);
           music.k = CONFIG.zones.length * Math.floor(Math.random() * 1000);
@@ -64677,7 +64651,7 @@ DMMDAAzDBAAM2wBBvS0LFoA7R+xRuD7sUbg+oozWkjgeCABQIAk=
         form.musicRegional.checked = CONFIG.music.regional !== false;
         for (const k of NF)
           form["music" + k[0].toUpperCase() + k.slice(1)].checked = CONFIG.music.nf?.[k] !== false;
-        form.musicNative.value = CONFIG.music.native ? "1" : "0";
+        form.musicNative.value = CONFIG.music.oldEngine ? "1" : "0";
         $("#musicNativeRow").hidden = !window.ClockscapesAndroid?.nativeMusic?.();
         $("#nowPlaying").textContent = musicOn() ? "Now playing: " + music.title : "";
         showTab("clocks");
@@ -64971,7 +64945,7 @@ DMMDAAzDBAAM2wBBvS0LFoA7R+xRuD7sUbg+oozWkjgeCABQIAk=
         const hadPlaces = CONFIG.music.places !== false,
           hadRegional = CONFIG.music.regional !== false,
           hadNF = JSON.stringify(vetMusic(CONFIG.music).nf),
-          hadNative = CONFIG.music.native;
+          hadNative = CONFIG.music.oldEngine;
         CONFIG = {
           weather: form.weather.value === "1",
           units: form.units.value,
@@ -64995,7 +64969,7 @@ DMMDAAzDBAAM2wBBvS0LFoA7R+xRuD7sUbg+oozWkjgeCABQIAk=
             nf: Object.fromEntries(
               NF.map((k) => [k, form["music" + k[0].toUpperCase() + k.slice(1)].checked]),
             ),
-            native: form.musicNative.value === "1",
+            oldEngine: form.musicNative.value === "1",
           }),
         };
         // a new variation, or city sounds, regional music or one of the four ideas switched on or off, starts the
@@ -65012,7 +64986,7 @@ DMMDAAzDBAAM2wBBvS0LFoA7R+xRuD7sUbg+oozWkjgeCABQIAk=
         window.ClockscapesAndroid?.setAlarms(JSON.stringify(CONFIG.alarms || []));
         closeSettings();
         // another sound engine: the music stops, and starts again on the new one once the old has faded
-        if (musicOn() && CONFIG.music.native !== hadNative) {
+        if (musicOn() && CONFIG.music.oldEngine !== hadNative) {
           musicPlay(false);
           if (CONFIG.music.on) setTimeout(() => musicPlay(true), 1600);
         } else if (CONFIG.music.on !== musicOn()) musicPlay(CONFIG.music.on);
@@ -65155,7 +65129,7 @@ DMMDAAzDBAAM2wBBvS0LFoA7R+xRuD7sUbg+oozWkjgeCABQIAk=
         }
         if (ev.key.toLowerCase() === "k" && !ev.repeat && modal.classList.contains("hidden"))
           triggerEncounter();
-        if ((ev.key === "m" || ev.key === "M") && !ev.repeat) musicPanel(); // the MUSIC button plays and stops
+        if ((ev.key === "m" || ev.key === "M") && !ev.repeat) toggleMusic();
         if ((ev.key === "a" || ev.key === "A") && !ev.repeat && modal.classList.contains("hidden")) testKey();
         if ((ev.key === "r" || ev.key === "R") && !ev.repeat && modal.classList.contains("hidden"))
           testKey(cycleWeatherTest, "r");

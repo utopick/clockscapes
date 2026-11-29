@@ -9,7 +9,7 @@ plugins {
 // time, so the page stays the single source and the Android code only shows it.
 val webRoot = rootDir.parentFile
 val copyWeb by tasks.registering(Copy::class) {
-    from(webRoot) { include("index.html", "manifest.webmanifest", "sw.js", "icons/**") }
+    from(webRoot) { include("index.html", "manifest.webmanifest", "sw.js", "icons/**", "lounge/**") }
     into(layout.buildDirectory.dir("web/www"))
 }
 val copyIcon by tasks.registering(Copy::class) {
@@ -57,8 +57,8 @@ android {
         applicationId = "io.github.utopick.clockscapes"
         minSdk = 26
         targetSdk = 36
-        versionCode = 11
-        versionName = "1.6.0"
+        versionCode = 12
+        versionName = "1.7.0"
     }
 
     // Two builds of the same app. "weather" is the real one. "navtest" is a test build with its own name and

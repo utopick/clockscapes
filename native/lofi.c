@@ -120,19 +120,22 @@ static inline float blep(float t, float dt) { // smooths a jump, so saws and squ
   return 0;
 }
 
-typedef struct { uint8_t wave, smp; float ratio, cents, ph; int pos; Param gain; } Src;
+typedef struct { uint8_t wave; int16_t smp; float ratio, cents, ph; int pos; Param gain; } Src;
 typedef struct { uint8_t type; float q; Param f; Bq b; } Flt;
 typedef struct {
   uint8_t on, song, dest, nsrc, nflt, par, nowob, fm, lane;
-  double t0, t1;
+  double t0, t1, lagEnd; // lagEnd, lag: Chromium's first block (chromeStart)
+  float lag;
   Param freq, det, vib, idx, out;
   float vibHz, fmRatio, fmPh, tremHz, tremD;
   Src src[2];
   Flt flt[2];
 } Voice;
-enum { TONE, BUS, AMB };
+enum { TONE, BUS, AMB, LKEYS, LLEAD, LBASS, LDRUMS, LDROPS }; // L...: a Lo-fi Lounge song's parts (Lounge below)
 
-typedef struct { double t; char name[12]; float a[4]; uint8_t lane; } Ev; // t: when it plays, from the song's start
+// t: when it plays, from the song's start; smp: the recording a Lounge "lsmp" plays
+typedef struct { double t; char name[12]; float a[6]; uint8_t lane; int16_t smp; } Ev;
+typedef struct Lounge Lounge;
 typedef struct { uint8_t buf, fader; int pos; Bq f; float gain, swell, hz; } Bed;
 #define LANES 5 // the Player's lanes: 0 none (and the tape's low-pass), 1 chords, 2 lead, 3 regional parts, 4 pads
 // a recorded instrument in place of a voice ("@use" lines, the page's LOFI.RECORDED and the music panel's choice):
@@ -162,6 +165,7 @@ typedef struct {
   Use use[48];
   int nuse;
   float kick[2]; // the music panel's kick: level and decay in seconds ("@kick"; 0 0 for 1 and 0.35)
+  Lounge *lg;    // a Lo-fi Lounge song's own mix, or NULL for Clockscapes' songs
 } Song;
 
 // the phaser and its water bed, as the Player's PH_* and WATER in index.html
@@ -314,9 +318,11 @@ static Voice *duo(Ctx c, int dest, int wave, float f, double t, double end, floa
   return v;
 }
 
-// ---- the sampled instruments: the page sends them with a song ("@smp" lines, from script#lofi-samples) ----
-typedef struct { char name[12]; float root; int a, b, n; float *pcm; } Smp; // a, b: the loop (0 0 for none)
-#define MAXSMP 160
+// ---- the sampled instruments: the page sends them with a song ("@smp" lines, from script#lofi-samples), and
+// the Android app hands over Lo-fi Lounge's own recordings (lounge/samples) as 16-bit sound (lofi_sample) ----
+// a, b: the loop (0 0 for none); rate: its samples a second; pcm or s16 holds the sound
+typedef struct { char name[32]; float root, rate; int a, b, n; float *pcm; int16_t *s16; } Smp;
+#define MAXSMP 512
 static Smp SM[MAXSMP];
 static int nsm;
 #define GAITA 0.85f
@@ -336,12 +342,178 @@ static int sampler(Ctx c, const char *name, float n, double t, float dur, float 
   Voice *v = nv(c.k, dest, t, t + dur + tail * 8);
   if (!v) return 1;
   v->freq.v0 = hz(n);
-  src(v, 0, SMP, 11025 / hz(SM[best].root))->smp = (uint8_t)best;
+  src(v, 0, SMP, SM[best].rate / hz(SM[best].root))->smp = (int16_t)best;
   if (lp) flt(v, LP, lp, 0);
   pev(&v->out, SET, t, 0, 0);
   pev(&v->out, LIN, t + attack, vel, 0);
   pev(&v->out, TGT, t + dur, 0, tail);
   return 1;
+}
+
+/*
+ * ---- Lo-fi Lounge's songs (LoungeSong in index.html, which browsers still play with Web Audio) ----
+ * The page writes a whole Lounge song as "lsmp", "lrhodes", "lkick" and "ldrop" lines, and this part plays
+ * them through the same mix as LoungeSong's: the keys (auto-panned and ducked by the kick), the lead, the bass
+ * and the drums, a reverb, then the tape (saturation, a warmth low-pass, a low cut, wow and flutter) and a glue
+ * compressor, with rain, crackle and raindrops going straight into the compressor. Each number below is the
+ * one in LoungeSong; when one changes there, change it here too. Two things differ on purpose: the output is
+ * mono (the keys' auto-pan and the reverb's stereo spread are lost; each side keeps its level), and the
+ * reverb is the feedback delay network above, tuned to the energy and decay of LoungeSong's noise impulse,
+ * instead of a 2.8 s convolution.
+ */
+#define WOW 4800 // the wow and flutter's delay line: 0.1 s at 48 kHz
+// Chromium's DynamicsCompressorNode (third_party/blink/renderer/platform/audio/dynamics_compressor_kernel.cc),
+// so the Lounge's glue compressor (threshold -18 dB, knee 30 dB, ratio 3, attack 10 ms, release 250 ms)
+// squeezes and lifts the music as much as it does in a browser
+typedef struct {
+  float k, lin, kneeLin, kneeDb, yKneeDb, slope, makeup, attack, satRelease, rel[5];
+  float det, gain, maxDiff, rate, want; // the detector, the gain, and this division's goal and rate
+  float pre[1024];                      // the 6 ms look-ahead
+  int w, delay, n;
+} Comp;
+static float todb(float x) { return x > 0 ? 20 * log10f(x) : -1000; }
+static float fromdb(float d) { return powf(10, 0.05f * d); }
+static float knee(const Comp *c, float x, float k) { return x < c->lin ? x : c->lin + (1 - expf(-k * (x - c->lin))) / k; }
+static float saturate(const Comp *c, float x, float k) {
+  return x < c->kneeLin ? knee(c, x, k) : fromdb(c->yKneeDb + c->slope * (todb(x) - c->kneeDb));
+}
+static void compInit(Comp *c, float thr, float kneeDb, float ratio, float attack, float release) {
+  memset(c, 0, sizeof *c);
+  c->lin = fromdb(thr), c->slope = 1 / ratio;
+  // the knee's k: the one whose slope (in dB) at the knee's end is 1 / ratio, found by halving
+  float x = fromdb(thr + kneeDb), lo = 0.1f, hi = 10000, k = 5;
+  for (int i = 0; i < 15; i++) {
+    float x2 = x * 1.001f, m = x < c->lin ? 1 : (todb(knee(c, x2, k)) - todb(knee(c, x, k))) / (todb(x2) - todb(x));
+    if (m < 1 / ratio) hi = k;
+    else lo = k;
+    k = sqrtf(lo * hi);
+  }
+  c->k = k, c->kneeDb = thr + kneeDb, c->kneeLin = fromdb(c->kneeDb), c->yKneeDb = todb(knee(c, c->kneeLin, k));
+  c->makeup = powf(1 / saturate(c, 1, k), 0.6f);
+  c->attack = fmaxf(0.001f, attack) * SR, c->satRelease = 0.0025f * SR;
+  // the adaptive release: a curve through the release zones 0.09, 0.16, 0.42 and 0.98 of the release time
+  float r = SR * release, y1 = r * 0.09f, y2 = r * 0.16f, y3 = r * 0.42f, y4 = r * 0.98f;
+  c->rel[0] = 0.9999999999999998f * y1 + 1.8432219684323923e-16f * y2 - 1.9373394351676423e-16f * y3 + 8.824516011816245e-18f * y4;
+  c->rel[1] = -1.5788320352845888f * y1 + 2.3305837032074286f * y2 - 0.9141194204840429f * y3 + 0.1623677525612032f * y4;
+  c->rel[2] = 0.5334142869106424f * y1 - 1.272736789213631f * y2 + 0.9258856042207512f * y3 - 0.18656310191776226f * y4;
+  c->rel[3] = 0.08783463138207234f * y1 - 0.1694162967925622f * y2 + 0.08588057951595272f * y3 - 0.00429891410546283f * y4;
+  c->rel[4] = -0.042416883008123074f * y1 + 0.1115693827987602f * y2 - 0.09764676325265872f * y3 + 0.028494263462021576f * y4;
+  c->gain = 1, c->maxDiff = -1, c->delay = (int)(0.006f * SR);
+}
+static float comp(Comp *c, float x) {
+  if (!c->n) { // every 32 frames: how fast the gain moves towards what the detector wants
+    if (!isfinite(c->det)) c->det = 1;
+    float want = asinf(c->det) / (float)(PI / 2), diff;
+    int releasing = want > c->gain;
+    diff = want == 0 ? (releasing ? -1 : 1) : todb(c->gain / want);
+    if (releasing) {
+      c->maxDiff = -1;
+      if (!isfinite(diff)) diff = -1;
+      float u = 0.25f * (fminf(fmaxf(diff, -12), 0) + 12), u2 = u * u;
+      c->rate = fromdb(5 / (c->rel[0] + c->rel[1] * u + c->rel[2] * u2 + c->rel[3] * u2 * u + c->rel[4] * u2 * u2));
+    } else {
+      if (!isfinite(diff)) diff = 1;
+      if (c->maxDiff == -1 || c->maxDiff < diff) c->maxDiff = diff;
+      c->rate = 1 - powf(0.25f / fmaxf(0.5f, c->maxDiff), 1 / c->attack);
+    }
+    c->want = want;
+  }
+  c->n = (c->n + 1) % 32;
+  c->pre[c->w] = x;
+  float in = fabsf(x), att = in <= 0.0001f ? 1 : saturate(c, in, c->k) / in;
+  float rate = att > c->det ? fromdb(fmaxf(2, -todb(att)) / c->satRelease) - 1 : 1;
+  c->det = fminf(1, c->det + (att - c->det) * rate);
+  if (c->rate < 1) c->gain += (c->want - c->gain) * c->rate;
+  else c->gain = fminf(1, c->gain * c->rate);
+  float y = c->pre[(c->w - c->delay) & 1023] * c->makeup * sinf((float)(PI / 2) * c->gain);
+  c->w = (c->w + 1) & 1023;
+  return y;
+}
+
+struct Lounge {
+  float warmth, wobble, space, crackle, rain, drive, tdrive, verb, ph[2];
+  float in[5][BLK]; // what the keys, lead, bass, drums and raindrops play in this block
+  Param duck;       // the keys' gain, ducked by each kick
+  Bq bassLp, drumLp, tapeLp, tapeHp, rainHp, rainLp, crackHp;
+  float wow[WOW];
+  int wpos, rainPos, crackPos;
+  Comp comp;
+};
+static float *crackle; // the Lounge's 7 s of crackle (LoungeSong.crackle), made once
+static int NC;
+static float loungeVerb; // the reverb's gain that gives LoungeSong's impulse energy (worked out once)
+#define LRV_TIME 4.0f    // the reverb's decay: within 1.5 dB of LoungeSong's for its first 25 dB (about 1.5 s), longer after
+#define LRV_DAMP 16000
+// LoungeSong starts its wobbles (the auto-pan, wow and flutter) when it is made, 0.1 s before the song once its
+// recordings are in, so they start that far along here too
+#define LFO0 0.1f
+
+// Chromium plays an oscillator's first 128-sample block (counted from the AudioContext's start, here the
+// engine's) with the frequency, and anything connected to it, read from the block's start rather than from the
+// note's: until the next block they come o samples late (o: where in its block the note starts), so the
+// kick starts on the oscillator's own 440 Hz and the Rhodes without its FM. That is part of how the Lounge
+// sounds in a browser (measured: tools/lounge-check.js), so voiceBlock does the same for these voices.
+static void chromeStart(Voice *v, double t) {
+  int o = (int)(lround(t * SR) % 128);
+  v->lag = o / SR, v->lagEnd = o ? t + (128 - o) / SR : 0;
+}
+// LoungeSong.rhodes: two sine operators, whose bark fades as the note rings, and a faint bell partial
+static void lrhodes(Ctx c, double t, float n, float dur, float vel, int part) {
+  float f = hz(n), peak = vel * 0.32f * (n < 60 ? 1.15f : 1);
+  Voice *v = nv(c.k, LKEYS + part, t, t + dur + 0.8);
+  if (!v) return;
+  v->nowob = 1, v->freq.v0 = f, v->fm = 1, v->fmRatio = 1;
+  chromeStart(v, t);
+  src(v, 0, SINE, 1);
+  Param *bell = &src(v, 1, SINE, 7.02f)->gain;
+  pev(bell, SET, t, vel * 0.03f, 0);
+  pev(bell, TGT, t, 0, 0.06f);
+  pev(&v->idx, SET, t, f * (0.6f + vel * 1.6f), 0);
+  pev(&v->idx, TGT, t, f * 0.15f, 0.35f);
+  pev(&v->out, SET, t, 0, 0);
+  pev(&v->out, LIN, t + 0.006, peak, 0);
+  pev(&v->out, TGT, t + 0.006, peak * 0.35f, 1.4f);
+  pev(&v->out, TGT, t + dur, 0, 0.12f);
+}
+// LoungeSong.kick, and the duck it gives the keys
+static void lkick(Ctx c, double t, float gain, float len) {
+  Lounge *L = S[c.k]->lg;
+  L->duck.v0 = pat(&L->duck, t), L->duck.n = 0;
+  pev(&L->duck, TGT, t, 0.72f, 0.008f);
+  pev(&L->duck, TGT, t + 0.05, 1, 0.14f);
+  Voice *v = nv(c.k, LDRUMS, t, t + len + 0.2);
+  if (!v) return;
+  v->nowob = 1;
+  src(v, 0, SINE, 1);
+  chromeStart(v, t);
+  v->freq.v0 = 440; // an OscillatorNode's own frequency, heard in Chromium's first block
+  pev(&v->freq, SET, t, 115, 0);
+  pev(&v->freq, EXP, t + 0.11, 46, 0);
+  pev(&v->out, SET, t, gain, 0);
+  pev(&v->out, EXP, t + len + 0.15, 0.001f, 0);
+}
+// LoungeSong.sample: a recording at a speed (1 for drums), held for dur, then let go over rel
+static void lsmp(Ctx c, const Ev *e) {
+  const float *a = e->a;
+  double t = c.at + a[0];
+  int part = (int)a[5];
+  if (e->smp < 0 || part < 0 || part > 3) return;
+  Voice *v = nv(c.k, LKEYS + part, t, t + a[2] + a[4] * 2);
+  if (!v) return;
+  v->nowob = 1, v->freq.v0 = a[1];
+  src(v, 0, SMP, SM[e->smp].rate)->smp = e->smp;
+  pev(&v->out, SET, t, a[3], 0);
+  pev(&v->out, TGT, t + a[2], 0, a[4] / 3);
+}
+// LoungeSong.drop: a drop of rain, a click of band-passed noise
+static void ldrop(Ctx c, double t, float gain, float freq) {
+  Voice *v = nv(c.k, LDROPS, t, t + 0.05);
+  if (!v) return;
+  v->nowob = 1;
+  src(v, 0, NOISE, 1);
+  flt(v, BP, freq, 8);
+  pev(&v->out, SET, t, gain, 0);
+  pev(&v->out, EXP, t + 0.04, 0.0001f, 0);
 }
 
 static void play(Ctx c, const Ev *e) {
@@ -353,6 +525,13 @@ static void play(Ctx c, const Ev *e) {
   Voice *v;
   laneNow = e->lane;
 #define IS(s) !strcmp(m, s)
+  if (S[c.k]->lg) { // a Lo-fi Lounge song: (time, ...) for all its calls
+    if (IS("lsmp")) lsmp(c, e);
+    else if (IS("lrhodes")) lrhodes(c, T, a[1], a[2], a[3], (int)a[4] == 1);
+    else if (IS("lkick")) lkick(c, T, a[1], a[2]);
+    else if (IS("ldrop")) ldrop(c, T, a[1], a[2]);
+    return;
+  }
   // a voice the song plays recorded: a drum from (time, velocity), a note from (note, time, length, velocity);
   // the bass voices have no velocity. Without its samples the voice is synthesized as usual.
   for (int i = 0; i < S[c.k]->nuse; i++) {
@@ -651,8 +830,9 @@ static void play(Ctx c, const Ev *e) {
 
 // ---- rendering ----
 static void voiceBlock(Voice *v, Song *s, double T) {
-  double Te = T + BLK / SR;
-  float *dst = v->dest == AMB ? s->amb : v->lane ? s->ln[v->lane][v->dest == BUS] : v->dest == TONE ? s->tone : s->bus;
+  double Te = T + BLK / SR, T0 = T;
+  float *dst = v->dest >= LKEYS ? s->lg->in[v->dest - LKEYS]
+             : v->dest == AMB ? s->amb : v->lane ? s->ln[v->lane][v->dest == BUS] : v->dest == TONE ? s->tone : s->bus;
   int i0 = v->t0 > T ? (int)ceil((v->t0 - T) * SR) : 0;
   if (i0 < BLK) {
     if (T < v->t0) T = v->t0; // a voice starting inside this block: its settings from its start, not before
@@ -671,11 +851,20 @@ static void voiceBlock(Voice *v, Song *s, double T) {
     float trem = v->tremHz ? 1 - v->tremD + v->tremD * sinf(2 * (float)PI * v->tremHz * (float)(T - v->t0)) : 1;
     float o0 = pat(&v->out, T) * trem, o1 = pat(&v->out, Te) * trem;
     for (int i = i0; i < BLK; i++) {
-      float fr = (float)i / BLK, x = 0;
+      float fr = (float)i / BLK, x = 0, late = -1;
+      double Tn = T0 + i / SR;
+      if (Tn < v->lagEnd) { // Chromium's first block (chromeStart): the first source's frequency and FM, late
+        double tl = Tn - v->lag;
+        late = pat(&v->freq, tl) / SR;
+        if (v->fm && tl >= v->t0) late += pat(&v->idx, tl) / SR * sinf(2 * (float)PI * v->fmRatio * v->freq.v0 * (float)(tl - v->t0));
+      }
       for (int k = 0; k < v->nsrc; k++) {
         Src *sr = &v->src[k];
-        float y, dt = inc[k];
-        if (v->fm) dt += idx * sinp(v->fmPh), v->fmPh += mInc, v->fmPh -= (int)v->fmPh;
+        float y, dt = k || late < 0 ? inc[k] : late;
+        if (v->fm && !k) { // the first source only
+          if (late < 0) dt += idx * sinp(v->fmPh);
+          v->fmPh += mInc, v->fmPh -= (int)v->fmPh;
+        }
         // a deep FM swing takes the frequency below zero, and then the wave runs backwards, as in Web Audio.
         // Clamping it at 0 cut the downward half off and left the note sharp until the swing narrowed.
         float adt = fabsf(dt);
@@ -697,7 +886,9 @@ static void voiceBlock(Voice *v, Song *s, double T) {
           case SMP: { // ph counts the sample's own samples; past its end it is silent
             const Smp *m = &SM[sr->smp];
             int j = (int)sr->ph, k = m->b && j + 1 >= m->b ? m->a : j + 1;
-            y = j + 1 < m->n ? m->pcm[j] + (m->pcm[k] - m->pcm[j]) * (sr->ph - j) : 0;
+            if (j + 1 >= m->n) y = 0;
+            else if (m->s16) y = (m->s16[j] + (m->s16[k] - m->s16[j]) * (sr->ph - j)) * (1 / 32768.0f);
+            else y = m->pcm[j] + (m->pcm[k] - m->pcm[j]) * (sr->ph - j);
             break;
           }
           default: y = noise[sr->pos], sr->pos = (sr->pos + 1) % NN;
@@ -718,6 +909,57 @@ static void voiceBlock(Voice *v, Song *s, double T) {
   if (Te >= v->t1) v->on = 0;
 }
 
+// the reverb: eight lines, each darkened and turned down, mixed into all the others (Householder); in goes
+// into every line, and the sum of their outputs comes back. With mixed, in goes into half the lines turned over:
+// fed and read alike, every line takes the one pattern the mixing turns over, which cancels the low notes.
+static float fdn(Song *s, float in, int mixed) {
+  float sum = 0, ry[8];
+  for (int k = 0; k < 8; k++) ry[k] = bq(&s->rvf[k], s->rv[k][s->rvp[k]]) * s->rvg[k], sum += ry[k];
+  for (int k = 0; k < 8; k++)
+    s->rv[k][s->rvp[k]] = (mixed && k & 1 ? -in : in) + ry[k] - 0.25f * sum, s->rvp[k] = (s->rvp[k] + 1) % s->rvl[k];
+  return sum;
+}
+static void fdnSetup(Song *s, float rt, float damp) {
+  for (int k = 0; k < 8; k++) {
+    int len = (int)lroundf(RV_MS[k] * SR / 1000);
+    s->rvl[k] = len < 1 ? 1 : len > 4096 ? 4096 : len;
+    s->rvg[k] = powf(10, -3 * RV_MS[k] / 1000 / rt);
+    bqset(&s->rvf[k], LP, damp, -3.01f); // Butterworth: no peak, so the loop can never ring up
+  }
+}
+
+// one block of a Lounge song's mix (LoungeSong's nodes, in the same order), added into out
+static void loungeBlock(Song *s, double T, float *out) {
+  Lounge *L = s->lg;
+  double Te = T + BLK / SR;
+  // the keys' auto-pan (2.6 Hz, 0.3 deep), its two sides averaged, since this engine plays in mono
+  float p = 0.3f * sinf(2 * (float)PI * 2.6f * (float)(T - s->start + LFO0)), th = (p + 1) * (float)PI / 4;
+  float pan = 0.55f * (cosf(th) + sinf(th)) / 2, d0 = pat(&L->duck, T), d1 = pat(&L->duck, Te);
+  float f0 = pat(&s->fader, T), f1 = pat(&s->fader, Te);
+  float wob = L->wobble * SR, i1 = 0.45f / SR, i2 = 6.3f / SR;
+  for (int i = 0; i < BLK; i++) {
+    float fr = (float)i / BLK, keys = L->in[0][i] * pan * (d0 + (d1 - d0) * fr), lead = L->in[1][i] * 0.4f;
+    float bass = bq(&L->bassLp, L->in[2][i] * 0.75f), drums = bq(&L->drumLp, L->in[3][i] * 0.8f);
+    float x = keys + lead + bass + drums + L->verb * fdn(s, (keys + 0.9f * lead + 0.25f * drums) * L->space * 0.7f, 1);
+    // the tape: the WaveShaper's tanh curve (flat past -1 and 1), the warmth low-pass and the low cut
+    x = tanhf(L->drive * fminf(1, fmaxf(-1, x))) / L->tdrive;
+    L->wow[L->wpos] = bq(&L->tapeHp, bq(&L->tapeLp, x));
+    // wow and flutter: the tape read 15 ms late, give or take two slow wobbles
+    float dl = 0.015f * SR + wob * (0.0028f * sinp(L->ph[0]) + 0.00025f * sinp(L->ph[1])), rp = L->wpos - dl;
+    L->ph[0] += i1, L->ph[1] += i2;
+    L->ph[0] -= (int)L->ph[0], L->ph[1] -= (int)L->ph[1];
+    if (rp < 0) rp += WOW;
+    int j = (int)rp, j1 = (j + 1) % WOW;
+    float y = L->wow[j] + (L->wow[j1] - L->wow[j]) * (rp - j);
+    L->wpos = (L->wpos + 1) % WOW;
+    // rain (a steady hush), crackle and the drops skip the tape
+    y += bq(&L->rainLp, bq(&L->rainHp, noise[L->rainPos])) * L->rain * L->rain * 0.22f;
+    y += bq(&L->crackHp, crackle[L->crackPos]) * L->crackle * 0.55f + L->in[4][i];
+    L->rainPos = (L->rainPos + 1) % NN, L->crackPos = (L->crackPos + 1) % NC;
+    out[i] += comp(&L->comp, y) * 0.42f * (f0 + (f1 - f0) * fr); // 0.42: as loud as Clockscapes' engine
+  }
+}
+
 static float shape(float x) { // the tape: the Player's WaveShaper curve, tanh(1.6 x) / tanh(1.6)
   if (x > 1) x = 1;
   if (x < -1) x = -1;
@@ -736,8 +978,10 @@ static void songBlock(int k, Song *s, double T, float *out) {
   memset(s->tone, 0, sizeof s->tone), memset(s->bus, 0, sizeof s->bus);
   memset(s->amb, 0, sizeof s->amb), memset(s->direct, 0, sizeof s->direct);
   if (s->lanes) memset(s->ln, 0, sizeof s->ln);
+  if (s->lg) memset(s->lg->in, 0, sizeof s->lg->in);
   for (int i = 0; i < MAXV; i++)
     if (V[i].on && V[i].song == k) voiceBlock(&V[i], s, T);
+  if (s->lg) return loungeBlock(s, T, out);
   // the lanes' low-passes (their frequencies worked out once a block, as the voices' are), then the phaser
   for (int l = 0; l < LANES; l++) {
     float f = pat(&s->lhz[l], T);
@@ -776,10 +1020,7 @@ static void songBlock(int k, Song *s, double T, float *out) {
     float back = bq(&s->dark, s->dl[(s->dpos + 2 * (int)SR - s->dlen) % (2 * (int)SR)]);
     s->dl[s->dpos] = s->send * s->tone[i] + s->fb * back;
     s->dpos = (s->dpos + 1) % (2 * (int)SR);
-    // the reverb: eight lines, each darkened and turned down, mixed into all the others (Householder)
-    float rin = RV_SEND * s->tone[i], sum = 0, ry[8];
-    for (int k = 0; k < 8; k++) ry[k] = bq(&s->rvf[k], s->rv[k][s->rvp[k]]) * s->rvg[k], sum += ry[k];
-    for (int k = 0; k < 8; k++) s->rv[k][s->rvp[k]] = rin + ry[k] - 0.25f * sum, s->rvp[k] = (s->rvp[k] + 1) % s->rvl[k];
+    float sum = fdn(s, RV_SEND * s->tone[i], 0);
     float bus = (s->bus[i] + s->tone[i] + back + RV_OUT * sum) * 0.8f * s->level;
     float y = bq(&s->tape, shape(bus)) * 0.8f + bq(&s->muffle, s->amb[i]) + s->direct[i];
     out[i] += y * (f0 + (f1 - f0) * (float)i / BLK);
@@ -787,8 +1028,8 @@ static void songBlock(int k, Song *s, double T, float *out) {
 }
 
 // ---- commands from the page (any thread) ----
-enum { C_START, C_FADE, C_STOP };
-typedef struct { int kind, id; float delay, secs; Song *song; } Cmd;
+enum { C_START, C_FADE, C_STOP, C_NOTE };
+typedef struct { int kind, id; float delay, secs; Song *song; Ev ev; } Cmd; // ev: a note added to a song (C_NOTE)
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
 static Cmd cmds[MAXCMD];
 static int ncmd;
@@ -797,10 +1038,10 @@ static int ndead;
 
 static void push(Cmd c) {
   pthread_mutex_lock(&lock);
-  for (int i = 0; i < ndead; i++) free(dead[i]->ev), free(dead[i]->dl), free(dead[i]);
+  for (int i = 0; i < ndead; i++) free(dead[i]->ev), free(dead[i]->dl), free(dead[i]->lg), free(dead[i]);
   ndead = 0;
   if (ncmd < MAXCMD) cmds[ncmd++] = c;
-  else if (c.song) free(c.song->ev), free(c.song->dl), free(c.song);
+  else if (c.song) free(c.song->ev), free(c.song->dl), free(c.song->lg), free(c.song);
   pthread_mutex_unlock(&lock);
 }
 
@@ -827,7 +1068,7 @@ static int b64(int ch) {
 }
 // "@smp name root loopStart loopEnd base64": one recorded note, decoded the first time and kept for good
 static void loadSample(const char *p) {
-  Smp m = {0};
+  Smp m = {.rate = 11025};
   int k = 0;
   if (sscanf(p, "%11s %f %d %d %n", m.name, &m.root, &m.a, &m.b, &k) < 4 || !k) return;
   pthread_mutex_lock(&lock);
@@ -856,11 +1097,60 @@ static void loadSample(const char *p) {
 #endif
 }
 
+// One of Lo-fi Lounge's recordings, as 16-bit sound at rate (the Android app decodes them from lounge/samples):
+// copied and kept for good, under its file name, which the page's "lsmp" lines name.
+void lofi_sample(const char *name, const int16_t *pcm, int n, int rate) {
+  Smp m = {.rate = (float)rate, .n = n};
+  snprintf(m.name, sizeof m.name, "%s", name);
+  pthread_mutex_lock(&lock);
+  int have = nsm == MAXSMP;
+  for (int i = 0; i < nsm; i++) have |= !strcmp(SM[i].name, m.name);
+  pthread_mutex_unlock(&lock);
+  if (have || n < 2 || !(m.s16 = malloc(n * sizeof(int16_t)))) return;
+  memcpy(m.s16, pcm, n * sizeof(int16_t));
+  pthread_mutex_lock(&lock);
+  if (nsm < MAXSMP) SM[nsm++] = m;
+  else free(m.s16);
+  pthread_mutex_unlock(&lock);
+}
+// the recording called name (with root, for the page's own), or -1
+static int findSmp(const char *name, float root) {
+  int k = -1;
+  pthread_mutex_lock(&lock);
+  for (int i = 0; i < nsm && k < 0; i++)
+    if (!strcmp(SM[i].name, name) && (SM[i].s16 || SM[i].root == root)) k = i;
+  pthread_mutex_unlock(&lock);
+  return k;
+}
+// reads the numbers of a voice call after its name; a Lounge "lsmp" call starts with its recording's name and root
+static void evArgs(const char *p, Ev *e) {
+  char *end;
+  e->smp = -1;
+  if (!strcmp(e->name, "lsmp")) {
+    char name[32];
+    float root;
+    int n = 0;
+    if (sscanf(p, "%31s %f%n", name, &root, &n) != 2) return;
+    e->smp = (int16_t)findSmp(name, root);
+    p += n;
+  }
+  for (int i = 0; i < 6; i++) {
+    while (*p == ' ') p++;
+    if (*p == '\n' || !*p) break;
+    e->a[i] = strtof(p, &end), p = end;
+  }
+  int note = 0;
+  for (unsigned i = 0; i < sizeof NOTES / sizeof *NOTES; i++) note |= !strcmp(e->name, NOTES[i]);
+  e->t = note ? e->a[1] : e->a[0];
+}
+
 /*
  * Starts a song: text is the page's NativeSong text, a first line of numbers (bpm, cutoff, level, echo send,
  * echo steps, echo feedback, wobble, wobble rate, crackle, places, crowd, rain, sea, wind, seconds, and with the
  * phaser on its rate and whether the water plays), then one voice call a line ("lane k" lines say which lane the
  * calls after them play in). It starts delay seconds from now and fades in over fade seconds.
+ * A Lo-fi Lounge song (the page's NativeLounge) starts with "lounge" and its warmth, wobble, space, crackle, rain
+ * and seconds instead, and its calls are the Lounge's ("lsmp", "lrhodes", "lkick", "ldrop").
  */
 void lofi_start(int id, const char *text, float delay, float fade) {
   Song *s = calloc(1, sizeof *s);
@@ -871,6 +1161,23 @@ void lofi_start(int id, const char *text, float delay, float fade) {
     while (*p == ' ') p++;
     if (*p == '\n' || !*p) break;
     h[i] = strtof(p, &end), p = end;
+  }
+  if (!strncmp(text, "lounge", 6)) {
+    Lounge *L = s->lg = calloc(1, sizeof *L);
+    float *k[] = {&L->warmth, &L->wobble, &L->space, &L->crackle, &L->rain, &h[14]}; // h[14]: its seconds
+    for (p = text + 6; *p == ' '; p++) {}
+    for (int i = 0; i < 6 && *p != '\n' && *p; i++) {
+      *k[i] = strtof(p, &end), p = end;
+      while (*p == ' ') p++;
+    }
+    L->drive = 1 + L->warmth * 2.5f, L->tdrive = tanhf(L->drive);
+    bqset(&L->bassLp, LP, 650, 0.7f), bqset(&L->drumLp, LP, 7000, 0.7f);
+    bqset(&L->tapeLp, LP, 900 + 15000 * powf(1 - L->warmth, 2.2f), 0.5f), bqset(&L->tapeHp, HP, 35, 0.7f);
+    bqset(&L->rainHp, HP, 400, 0.7f), bqset(&L->rainLp, LP, 2600, 0.7f), bqset(&L->crackHp, HP, 900, 0.7f);
+    L->duck.v0 = 1, L->verb = loungeVerb;
+    L->ph[0] = 0.45f * LFO0, L->ph[1] = 6.3f * LFO0 - (int)(6.3f * LFO0);
+    L->rainPos = (int)(rnd() * NN) % NN, L->crackPos = (int)(rnd() * NC) % NC;
+    compInit(&L->comp, -18, 30, 3, 0.01f, 0.25f);
   }
   float sd = 60 / (h[0] > 0 ? h[0] : 80) / 4;
   s->id = id, s->cutoff = h[1], s->level = h[2] ? h[2] : 1, s->send = h[3], s->fb = h[5];
@@ -906,14 +1213,7 @@ void lofi_start(int id, const char *text, float delay, float fade) {
       continue;
     }
     e.lane = (uint8_t)lane;
-    for (int i = 0; i < 4; i++) {
-      while (*p == ' ') p++;
-      if (*p == '\n' || !*p) break;
-      e.a[i] = strtof(p, &end), p = end;
-    }
-    int note = 0;
-    for (unsigned i = 0; i < sizeof NOTES / sizeof *NOTES; i++) note |= !strcmp(e.name, NOTES[i]);
-    e.t = note ? e.a[1] : e.a[0];
+    evArgs(p, &e);
     if (s->nev == cap) s->ev = realloc(s->ev, (cap *= 2) * sizeof(Ev));
     s->ev[s->nev++] = e;
   }
@@ -927,14 +1227,10 @@ void lofi_start(int id, const char *text, float delay, float fade) {
   for (int a = 0; a < 2; a++) bqset(&s->ap[a], AP, PH_HZ, PH_Q);
   bqset(&s->muffle, LP, 3200, 1);
   bqset(&s->dark, LP, 1500, 1);
-  for (int k = 0; k < 8; k++) {
-    int len = (int)lroundf(RV_MS[k] * SR / 1000);
-    s->rvl[k] = len < 1 ? 1 : len > 4096 ? 4096 : len;
-    s->rvg[k] = powf(10, -3 * RV_MS[k] / 1000 / RV_TIME);
-    bqset(&s->rvf[k], LP, RV_DAMP, -3.01f); // Butterworth: no peak, so the loop can never ring up
-  }
-  addBed(s, 1, 1, HP, 900, 0.25f * s->crackle, 0, 9);
-  if (s->places) {
+  if (s->lg) fdnSetup(s, LRV_TIME, LRV_DAMP);
+  else fdnSetup(s, RV_TIME, RV_DAMP);
+  if (!s->lg) addBed(s, 1, 1, HP, 900, 0.25f * s->crackle, 0, 9);
+  if (s->places && !s->lg) {
     if (s->crowd > 0) addBed(s, 0, 0, LP, 160, 0.13f * s->crowd, 0.3f, 17);
     if (s->rain > 0) addBed(s, 0, 0, BP, 2400, 0.12f * s->rain, 0, 9), addBed(s, 0, 0, LP, 420, 0.16f * s->rain * s->rain, 0, 9);
     if (s->sea) addBed(s, 0, 0, LP, 650, 0.07f, 0.9f, 8);
@@ -981,6 +1277,7 @@ static void apply(Cmd *c) {
   for (int k = 0; k < MAXS; k++)
     if (S[k] && S[k]->id == c->id) {
       if (c->kind == C_STOP) return drop(k);
+      if (c->kind == C_NOTE) return play((Ctx){k, S[k]->start}, &c->ev);
       Song *s = S[k];
       double at = now + c->delay;
       float v = pat(&s->fader, at);
@@ -991,13 +1288,81 @@ static void apply(Cmd *c) {
     }
 }
 
+// Adds one call to song id while it plays, timed from the song's start (a tap on the buildings: NativeLounge.tap).
+void lofi_note(int id, const char *line) {
+  Cmd c = {C_NOTE, id};
+  int n = 0;
+  if (sscanf(line, "%11s%n", c.ev.name, &n) != 1) return;
+  evArgs(line + n, &c.ev);
+  push(c);
+}
+// How far song id has been played (rendered, which is a little ahead of what is heard), or -1 when it isn't
+static double rendered; // now, as the last block saw it (read under the lock)
+double lofi_pos(int id) {
+  double at = -1;
+  pthread_mutex_lock(&lock);
+  for (int k = 0; k < MAXS; k++)
+    if (S[k] && S[k]->id == id) at = rendered - S[k]->start;
+  for (int i = 0; i < ncmd; i++) // started but not yet reached by the audio thread
+    if (cmds[i].kind == C_START && cmds[i].id == id) at = -cmds[i].delay;
+  pthread_mutex_unlock(&lock);
+  return at;
+}
+
+// The music panel's tone (the page's musicIn): a low cut, a bass shelf at 120 Hz, a treble shelf at 3 kHz and
+// a gain, over everything this engine plays. Off until the page first sends it.
+static Bq tone[3], toneNext[3];
+static float toneGain = 1, toneGainNext = 1;
+static int toneOn, toneNew;
+static void shelf(Bq *f, int high, float freq, float db) { // Web Audio's lowshelf and highshelf (slope 1)
+  float A = powf(10, db / 40), w = 2 * (float)PI * freq / SR, cw = cosf(w), alpha = sinf(w) / 2 * sqrtf(2);
+  float k2 = 2 * sqrtf(A) * alpha, ap = A + 1, am = A - 1, s = high ? 1 : -1;
+  float a0 = ap - s * am * cw + k2;
+  f->b0 = A * (ap + s * am * cw + k2) / a0;
+  f->b1 = -2 * s * A * (am + s * ap * cw) / a0;
+  f->b2 = A * (ap + s * am * cw - k2) / a0;
+  f->a1 = 2 * s * (am - s * ap * cw) / a0;
+  f->a2 = (ap - s * am * cw - k2) / a0;
+}
+void lofi_tone(float lowcut, float bass, float treble, float gain) {
+  pthread_mutex_lock(&lock);
+  bqset(&toneNext[0], HP, lowcut, 0.7f);
+  shelf(&toneNext[1], 0, 120, bass);
+  shelf(&toneNext[2], 1, 3000, treble);
+  toneGainNext = powf(10, gain / 20), toneNew = 1;
+  pthread_mutex_unlock(&lock);
+}
+
 void lofi_init(int rate) {
   SR = (float)rate;
   for (int i = 0; i <= TAB; i++) sintab[i] = sinf(2 * (float)PI * i / TAB);
-  NN = 2 * rate, NV = 4 * rate;
-  noise = malloc(NN * sizeof(float)), vinyl = malloc(NV * sizeof(float));
+  NN = 2 * rate, NV = 4 * rate, NC = 7 * rate;
+  noise = malloc(NN * sizeof(float)), vinyl = malloc(NV * sizeof(float)), crackle = calloc(NC, sizeof(float));
   for (int i = 0; i < NN; i++) noise[i] = rnd() * 2 - 1;
   for (int i = 0; i < NV; i++) vinyl[i] = (rnd() * 2 - 1) * 0.012f + (rnd() < 0.0004f ? (rnd() - 0.5f) * 0.7f : 0);
+  // LoungeSong.crackle: a faint hiss with a pop now and then, a tiny spike that rings for a few samples (the
+  // random numbers are put back afterwards, so Clockscapes' songs come out the same as before it was here)
+  uint32_t keep = seed;
+  for (int i = 0; i < NC; i++) {
+    crackle[i] += (rnd() * 2 - 1) * 0.006f;
+    if (rnd() < 0.00035f) {
+      float a = powf(rnd(), 2.5f) * (rnd() < 0.5f ? -1 : 1) * 0.9f;
+      int len = 4 + (int)(rnd() * 30);
+      for (int j = 0; j < len && i + j < NC; j++) crackle[i + j] += a * powf(0.7f, j) * (j % 2 ? -1 : 1);
+    }
+  }
+  seed = keep;
+  // the Lounge's reverb gain: its impulse response as strong as LoungeSong's convolver (whose noise impulse,
+  // normalized as Chromium does, has an energy of 0.18 on each side: measured, see tools/lounge-check.js)
+  Song *t = calloc(1, sizeof *t);
+  fdnSetup(t, LRV_TIME, LRV_DAMP);
+  double e = 0;
+  for (int i = 0; i < 6 * rate; i++) {
+    float y = fdn(t, i == 0, 1);
+    e += y * y;
+  }
+  free(t);
+  loungeVerb = (float)sqrt(0.18 / e);
 }
 
 // Renders frames of mono sound into out (frames a multiple of BLK). Called by the audio thread only.
@@ -1007,6 +1372,13 @@ void lofi_render(float *out, int frames) {
   ncmd = 0;
   for (int k = 0; k < MAXS; k++) // a song nobody stopped (the page went away) is dropped once it's over
     if (S[k] && now > S[k]->stopAt + 3) drop(k);
+  if (toneNew) // new coefficients, keeping each filter's state
+    for (int i = 0; i < 3; i++) {
+      Bq *f = &tone[i], *g = &toneNext[i];
+      f->b0 = g->b0, f->b1 = g->b1, f->b2 = g->b2, f->a1 = g->a1, f->a2 = g->a2;
+    }
+  if (toneNew) toneGain = toneGainNext, toneOn = 1, toneNew = 0;
+  rendered = now;
   pthread_mutex_unlock(&lock);
   float smooth = 1 - expf(-BLK / (SR * 0.05f));
   for (int j = 0; j < frames; j += BLK) {
@@ -1015,6 +1387,8 @@ void lofi_render(float *out, int frames) {
     for (int k = 0; k < MAXS; k++)
       if (S[k] && now >= S[k]->start - BLK / SR) songBlock(k, S[k], now, o);
     vol += (volTarget - vol) * smooth;
+    if (toneOn)
+      for (int i = 0; i < BLK; i++) o[i] = bq(&tone[2], bq(&tone[1], bq(&tone[0], o[i]))) * toneGain;
     for (int i = 0; i < BLK; i++) {
       float y = o[i] * vol;
       o[i] = y > 1 ? 1 : y < -1 ? -1 : y;
@@ -1041,6 +1415,22 @@ JNIEXPORT void JNICALL J(fade)(JNIEnv *env, jobject o, jint id, jfloat delay, jf
 JNIEXPORT void JNICALL J(stop)(JNIEnv *env, jobject o, jint id) { lofi_stop(id); }
 JNIEXPORT void JNICALL J(volume)(JNIEnv *env, jobject o, jfloat v) { lofi_volume(v); }
 JNIEXPORT jboolean JNICALL J(idle)(JNIEnv *env, jobject o) { return lofi_idle(); }
+JNIEXPORT void JNICALL J(sample)(JNIEnv *env, jobject o, jstring name, jshortArray pcm, jint rate) {
+  const char *n = (*env)->GetStringUTFChars(env, name, NULL);
+  jshort *p = (*env)->GetShortArrayElements(env, pcm, NULL);
+  lofi_sample(n, p, (*env)->GetArrayLength(env, pcm), rate);
+  (*env)->ReleaseShortArrayElements(env, pcm, p, JNI_ABORT);
+  (*env)->ReleaseStringUTFChars(env, name, n);
+}
+JNIEXPORT void JNICALL J(note)(JNIEnv *env, jobject o, jint id, jstring text) {
+  const char *t = (*env)->GetStringUTFChars(env, text, NULL);
+  lofi_note(id, t);
+  (*env)->ReleaseStringUTFChars(env, text, t);
+}
+JNIEXPORT jdouble JNICALL J(pos)(JNIEnv *env, jobject o, jint id) { return lofi_pos(id); }
+JNIEXPORT void JNICALL J(tone)(JNIEnv *env, jobject o, jfloat lowcut, jfloat bass, jfloat treble, jfloat gain) {
+  lofi_tone(lowcut, bass, treble, gain);
+}
 #endif
 
 #ifdef LOFI_CLI

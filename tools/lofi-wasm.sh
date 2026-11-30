@@ -8,7 +8,7 @@ tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 emcc -O2 native/lofi.c -o "$tmp/lofi.wasm" --no-entry -sSTANDALONE_WASM -sALLOW_MEMORY_GROWTH \
   -sINITIAL_MEMORY=16MB \
-  -sEXPORTED_FUNCTIONS=_lofi_init,_lofi_render,_lofi_start,_lofi_fade,_lofi_stop,_lofi_volume,_malloc,_free
+  -sEXPORTED_FUNCTIONS=_lofi_init,_lofi_render,_lofi_start,_lofi_fade,_lofi_stop,_lofi_volume,_lofi_sample,_lofi_note,_lofi_pos,_lofi_tone,_malloc,_free
 python3 - "$tmp/lofi.wasm" <<'PY'
 import base64, hashlib, re, sys
 wasm = open(sys.argv[1], "rb").read()

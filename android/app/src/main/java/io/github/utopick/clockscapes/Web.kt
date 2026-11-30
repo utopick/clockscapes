@@ -142,7 +142,7 @@ object Web {
             }
         }
 
-        // The native music engine (NativeMusic), used by NativeSong in the page.
+        // The native music engine (NativeMusic), used by NativeLounge and NativeSong in the page.
         @JavascriptInterface
         fun nativeMusic(): Boolean = NativeMusic.available
 
@@ -161,6 +161,20 @@ object Web {
 
         @JavascriptInterface
         fun musicIdle() = NativeMusic.stopIfIdle()
+
+        /** Lo-fi Lounge's recordings for the native engine: "wait" while they decode, then those that failed. */
+        @JavascriptInterface
+        fun loungeSamples(files: String): String = NativeMusic.loungeSamples(context.assets, files.split(","))
+
+        @JavascriptInterface
+        fun songNote(id: Int, text: String) = NativeMusic.note(id, text)
+
+        @JavascriptInterface
+        fun songPos(id: Int): Double = NativeMusic.pos(id)
+
+        @JavascriptInterface
+        fun musicTone(lowcut: Double, bass: Double, treble: Double, gain: Double) =
+            NativeMusic.tone(lowcut.toFloat(), bass.toFloat(), treble.toFloat(), gain.toFloat())
 
         /** Whether the phone is connected to Android Auto (the page stops all movement then). */
         @JavascriptInterface

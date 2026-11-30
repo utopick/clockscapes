@@ -172,8 +172,48 @@ test("the page's WebAssembly engine was built from the current lofi.c", () => {
   assert.strictEqual(built, stamp, "lofi.c changed: run sh tools/lofi-wasm.sh");
   const wasm = Buffer.from(html.match(/<script id="lofi-wasm"[^>]*>([\s\S]*?)<\/script>/)[1], "base64");
   const exports = WebAssembly.Module.exports(new WebAssembly.Module(wasm)).map((e) => e.name);
-  for (const name of ["lofi_init", "lofi_render", "lofi_start", "lofi_fade", "lofi_stop", "malloc"])
+  for (const name of ["lofi_init", "lofi_render", "lofi_start", "lofi_fade", "lofi_stop", "lofi_sample", "lofi_note", "lofi_pos", "malloc"])
     assert.ok(exports.includes(name), `the WebAssembly engine has no ${name}`);
+});
+
+// Lo-fi Lounge in the Android app (NativeLounge): lofi.c plays the Lounge's own calls, its recordings handed over
+// as 16-bit sound, a tap's note added while the song plays, and says how far it has played. How close it sounds to
+// the browser's LoungeSong is checked by tools/lounge-check.js, which needs Chrome.
+test("lofi.c plays a Lounge song, takes a tap's note while it plays and knows where it is", () => {
+  const wasm = Buffer.from(html.match(/<script id="lofi-wasm"[^>]*>([\s\S]*?)<\/script>/)[1], "base64"),
+    c = new WebAssembly.Instance(new WebAssembly.Module(wasm), { env: { emscripten_notify_memory_growth() {} } }).exports;
+  c._initialize();
+  c.lofi_init(48000);
+  c.lofi_volume(1);
+  const str = (t) => {
+    const b = Buffer.from(t + "\0", "latin1"), p = c.malloc(b.length);
+    new Uint8Array(c.memory.buffer, p, b.length).set(b);
+    return p;
+  };
+  // a recording: one second of a 220 Hz tone at 44.1 kHz
+  const n = 44100, p = c.malloc(n * 2), name = str("test/1_0_0.flac");
+  new Int16Array(c.memory.buffer, p, n).forEach((_, i, a) => (a[i] = Math.round(8000 * Math.sin((2 * Math.PI * 220 * i) / 44100))));
+  c.lofi_sample(name, p, n, 44100);
+  const song = "lounge 0.55 0.3 0.3 0 0 4\nlsmp test/1_0_0.flac 0 0.2 1 0.3 0.8 0.1 2\nlrhodes 1 60 0.3 0.5 0\nlkick 1.5 1 0.35\nlsmp nothing 0 2 1 0.3 0.8 0.1 2";
+  c.lofi_start(7, str(song), 0, 0.01);
+  const out = c.malloc(512), x = new Float32Array(4 * 48000);
+  for (let i = 0; i < x.length; i += 128) {
+    if (i === 2 * 48000) {
+      assert.ok(Math.abs(c.lofi_pos(7) - 2) < 0.01, `played ${c.lofi_pos(7)} s`);
+      c.lofi_note(7, str("lrhodes 3 72 0.3 0.6 1"));
+    }
+    c.lofi_render(out, 128);
+    x.set(new Float32Array(c.memory.buffer, out, 128), i);
+  }
+  assert.strictEqual(c.lofi_pos(99), -1);
+  const rms = (a, b) => Math.sqrt(x.subarray(a * 48000, b * 48000).reduce((e, v) => e + v * v, 0) / ((b - a) * 48000));
+  assert.ok(x.every(Number.isFinite));
+  // the recording, the Rhodes, the kick and the tap's note all sound (after the tape's 21 ms), a missing
+  // recording is silent, and nothing plays before the first note
+  assert.ok(rms(0, 0.2) < 1e-3, `${rms(0, 0.2)} before the first note`);
+  for (const [a, b, what] of [[0.25, 0.5, "the recording"], [1.03, 1.3, "the Rhodes"], [1.53, 1.6, "the kick"], [3.03, 3.3, "the tap"]])
+    assert.ok(rms(a, b) > 0.01, `${what}: ${rms(a, b)}`);
+  assert.ok(rms(2.4, 2.9) < rms(3.03, 3.3) / 10, "the missing recording played something");
 });
 
 // Regional music (STYLES and REGIONS) and the kaiju song.

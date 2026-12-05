@@ -13,11 +13,25 @@ import android.os.Build
 class MusicService : Service() {
     override fun onBind(intent: Intent?) = null
 
+    // Only the music notification starts this, with the music already playing in the open app (FROM_MUSIC);
+    // anything else (Android 15 forbids starting media playback from a boot receiver) stops it at once.
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        val notice = MusicNotice.last ?: return START_NOT_STICKY.also { stopSelf() }
-        if (Build.VERSION.SDK_INT >= 29) startForeground(MusicNotice.ID, notice, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
-        else startForeground(MusicNotice.ID, notice)
+        val notice = MusicNotice.last
+        if (notice == null || intent?.getBooleanExtra(FROM_MUSIC, false) != true || !MainActivity.open) {
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        try {
+            if (Build.VERSION.SDK_INT >= 29) startForeground(MusicNotice.ID, notice, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
+            else startForeground(MusicNotice.ID, notice)
+        } catch (e: Exception) {
+            stopSelf() // Android refused (started from the background): the music plays on without it
+        }
         return START_NOT_STICKY
+    }
+
+    companion object {
+        const val FROM_MUSIC = "fromMusic"
     }
 
     // The app was swiped away from the recent apps: the music stops, as closing the app should.

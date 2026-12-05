@@ -224,7 +224,7 @@ object NativeMusic {
                     .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
                     .build()
             )
-            .setBufferSizeInBytes(RATE / 4 * 4)
+            .setBufferSizeInBytes(RATE * 4) // room for a second; the loop below uses a quarter in front
             .setPerformanceMode(AudioTrack.PERFORMANCE_MODE_POWER_SAVING)
             .setTransferMode(AudioTrack.MODE_STREAM)
             .build()
@@ -235,7 +235,15 @@ object NativeMusic {
         // write silence (and hold the audio wake lock) for hours: after 5 s with no song, close it from here.
         // stopIfIdle runs on the main thread, since it takes the lock and joins this thread.
         var silent = 0
+        var size = 0
         while (running) {
+            // A quarter second of buffer keeps the building taps quick while the app is on screen; behind
+            // another app this thread gets less of the processor, so a whole second keeps it from breaking up.
+            val want = if (MainActivity.inFront || ClockScreen.current != null) RATE / 4 else RATE
+            if (want != size) {
+                track.bufferSizeInFrames = want
+                size = want
+            }
             render(buf, FRAMES)
             track.write(buf, 0, FRAMES, AudioTrack.WRITE_BLOCKING)
             silent = if (idle()) silent + FRAMES else 0

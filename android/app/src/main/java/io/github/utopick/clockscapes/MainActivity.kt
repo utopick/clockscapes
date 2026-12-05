@@ -23,6 +23,9 @@ class MainActivity : Activity() {
         /** The open app, so the music notification's buttons can reach its page. */
         private var current: MainActivity? = null
 
+        /** True while the app's own page exists (open or in the background). */
+        val open get() = current != null
+
         fun js(code: String) {
             current?.let { it.runOnUiThread { it.web.evaluateJavascript(code, null) } }
         }
@@ -72,8 +75,19 @@ class MainActivity : Activity() {
     private var resumeOnGain = false
     private var stoppedForFocus = false
 
+    /** True on a TV (Google TV, Android TV boxes), where the music stops when the app is left. */
+    private val tv by lazy {
+        getSystemService(UiModeManager::class.java).currentModeType == Configuration.UI_MODE_TYPE_TELEVISION ||
+            packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK)
+    }
+
     /** Shows the music notification (from the page, through ClockscapesAndroid.musicState). */
     fun musicState(playing: Boolean, title: String) = runOnUiThread {
+        // a TV remote's play button, or the page's next song, while the app is behind another one: no music
+        if (playing && tv && !inFront) {
+            js(MusicNotice.JS_STOP)
+            return@runOnUiThread
+        }
         if (playing) {
             askForNotifications()
             // asked once when the music starts, not on every song, which would take the sound back from
@@ -147,9 +161,9 @@ class MainActivity : Activity() {
 
     // A TV has no notification to stop the music from, so leaving the app (Home, another app, the screensaver)
     // stops it there. A phone keeps playing in the background, with its notification.
+    // Once the page has stopped, the native engine is stopped too, so no fade or late song keeps sounding.
     override fun onStop() {
-        if (getSystemService(UiModeManager::class.java).currentModeType == Configuration.UI_MODE_TYPE_TELEVISION)
-            web.evaluateJavascript(MusicNotice.JS_STOP, null)
+        if (tv) web.evaluateJavascript(MusicNotice.JS_STOP) { NativeMusic.release(web) }
         super.onStop()
     }
 

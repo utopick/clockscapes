@@ -75,14 +75,32 @@ class CarMusic : MediaBrowserService() {
         current = this
         session = MediaSession(this, "Clockscapes car")
         session.setCallback(object : MediaSession.Callback() {
-            // while the car screen (ClockScreen) is open its page is the one that plays: Android Auto shows
-            // this session in its media card, so the buttons there go to that page
-            override fun onPlay() = ClockScreen.current?.setMusic(true) ?: play()
+            // While the car screen (ClockScreen) is open its page is the one that plays, and while the app is
+            // open on the phone, its page: Android Auto's media card and the lock screen's media player show
+            // this session, so their buttons go to that page instead of starting a second music here.
+            override fun onPlay() {
+                val car = ClockScreen.current
+                when {
+                    car != null -> car.setMusic(true)
+                    MainActivity.open -> MainActivity.js(MusicNotice.JS_PLAY)
+                    else -> play()
+                }
+            }
             override fun onPlayFromMediaId(mediaId: String?, extras: Bundle?) = onPlay()
-            override fun onPause() = ClockScreen.current?.setMusic(false) ?: stop()
+            override fun onPause() {
+                val car = ClockScreen.current
+                if (car != null) return car.setMusic(false)
+                if (MusicNotice.playing) MainActivity.js(MusicNotice.JS_STOP)
+                if (playing) stop()
+            }
             override fun onStop() = onPause()
             override fun onSkipToNext() {
-                ClockScreen.current?.next() ?: page.js("if (musicOn()) nextSong(3)")
+                val car = ClockScreen.current
+                when {
+                    car != null -> car.next()
+                    MusicNotice.playing -> MainActivity.js(MusicNotice.JS_NEXT)
+                    else -> page.js("if (musicOn()) nextSong(3)")
+                }
             }
         })
         sessionToken = session.sessionToken
@@ -149,14 +167,15 @@ class CarMusic : MediaBrowserService() {
         publish()
     }
 
-    /** Shows this player's song, or the car screen's while that is open. */
+    /** Shows this player's song, or the car screen's while that is open, or the phone app's while it plays. */
     fun publish() {
         val car = ClockScreen.current
-        val playing = car?.playing ?: playing
+        val phone = car == null && !playing && MusicNotice.playing
+        val playing = car?.playing ?: (playing || phone)
         session.setMetadata(
             MediaMetadata.Builder()
                 .putString(MediaMetadata.METADATA_KEY_MEDIA_ID, SONG)
-                .putString(MediaMetadata.METADATA_KEY_TITLE, car?.title ?: title)
+                .putString(MediaMetadata.METADATA_KEY_TITLE, car?.title ?: if (phone) MusicNotice.title else title)
                 .putString(MediaMetadata.METADATA_KEY_ARTIST, car?.artist ?: "Clockscapes")
                 .apply { (car?.art ?: art)?.let { putBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART, it) } }
                 .build()

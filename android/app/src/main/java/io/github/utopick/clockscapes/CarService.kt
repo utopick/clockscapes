@@ -22,6 +22,8 @@ import androidx.car.app.Screen
 import androidx.car.app.Session
 import androidx.car.app.SurfaceCallback
 import androidx.car.app.SurfaceContainer
+import androidx.car.app.model.Action
+import androidx.car.app.model.ActionStrip
 import androidx.car.app.model.ItemList
 import androidx.car.app.model.ListTemplate
 import androidx.car.app.model.Row
@@ -213,6 +215,7 @@ class ClockScreen(car: CarContext) : Screen(car) {
         if (!on && !resumeOnGain && playing) {
             playing = false
             audio.abandonAudioFocusRequest(focus)
+            invalidate() // the strip's Stop becomes Play
         }
         publish()
     }
@@ -261,8 +264,15 @@ class ClockScreen(car: CarContext) : Screen(car) {
         if (carContext.carAppApiLevel < 7) return card
         // the scene shows every clock, so the card is as small as Android Auto allows: one short line
         val temperature = clocks.firstOrNull()?.get(2)?.substringBefore(' ').orEmpty()
+        // Play/Stop and Next in Android Auto's own button strip, which works with a rotary knob too and
+        // needs no tap on the scene first
+        val strip = ActionStrip.Builder()
+            .addAction(Action.Builder().setTitle(if (playing) "Stop" else "Play").setOnClickListener { setMusic(!playing) }.build())
+            .addAction(Action.Builder().setTitle("Next").setOnClickListener { next() }.build())
+            .build()
         return MapWithContentTemplate.Builder()
             .setContentTemplate(MessageTemplate.Builder(temperature.ifEmpty { "Clockscapes" }).build())
+            .setActionStrip(strip)
             .build()
     }
 }

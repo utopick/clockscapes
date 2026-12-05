@@ -34,6 +34,11 @@ object MusicNotice {
     /** The last notification shown, for MusicService. */
     var last: Notification? = null
     private var service = false
+    /** The app's music, as last shown, for the car's media card (CarMusic). */
+    var playing = false
+        private set
+    var title = ""
+        private set
 
     fun show(activity: MainActivity, playing: Boolean, title: String) {
         val manager = activity.getSystemService(NotificationManager::class.java)
@@ -97,8 +102,11 @@ object MusicNotice {
             .setStyle(Notification.MediaStyle().setMediaSession(media.sessionToken).setShowActionsInCompactView(0, 1))
             .build()
         last = notice
+        this.playing = playing
+        this.title = title
+        CarMusic.current?.publish()
         // while the music plays, the notification belongs to MusicService, which keeps the app running
-        val intent = Intent(activity, MusicService::class.java)
+        val intent = Intent(activity, MusicService::class.java).putExtra(MusicService.FROM_MUSIC, true)
         if (playing && !service) {
             try {
                 activity.startForegroundService(intent)
@@ -115,6 +123,8 @@ object MusicNotice {
     }
 
     fun hide(context: Context) {
+        playing = false
+        CarMusic.current?.publish()
         if (service) context.stopService(Intent(context, MusicService::class.java))
         service = false
         context.getSystemService(NotificationManager::class.java).cancel(ID)

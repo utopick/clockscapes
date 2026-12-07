@@ -18,4 +18,4 @@ The Rhodes, the kick, the rain, the crackle, the reverb and the tape effects are
 
 sevperc and sevgtr, Seville's one-bar flamenco phrases (cajón, palmas and castanets; rumba guitar on A minor, G, F
 and E), were generated for this project with ACE-Step 1.5 (https://github.com/ACE-Step/ACE-Step-1.5, MIT licence),
-separated with Demucs (htdemucs, MIT) and cut at 85 BPM. The F bars are E bars shifted up a half step.
+separated with Demucs (htdemucs, MIT) and cut at 62 BPM, mono at 22050 Hz.

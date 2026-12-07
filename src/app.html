@@ -1393,6 +1393,9 @@
   const KICKS = ['x.........x.....', 'x......x..x.....', 'x.....x...x..x..', 'x..x......x.....', 'x.......x.x.....'];
   const FORM = [['intro', 4], ['A', 8], ['B', 8], ['A', 8], ['break', 4], ['B', 8]];
   const FORM_LEN = FORM.reduce((s, f) => s + f[1], 0);
+  // Lo-fi is slow and steady: every song, plain or styled, plays between these tempos (a style's own range only
+  // says where in it), and a bar plays one thing at a time (see bar)
+  const TEMPO = [60, 64];
   const PENT = { bright: [0, 2, 4, 7, 9], dark: [0, 3, 5, 7, 10] };
 
   // Regional styles: the same lo-fi, with the place's scale, chords, tempo, swing, beat and way of playing,
@@ -1421,7 +1424,7 @@
     flamenco: { scale: [0, 1, 4, 5, 7], tempo: [78, 92], swing: 0.1, comp: 'roll',
       bright: [[[5, 'm7'], [3, '7'], [1, 'maj7'], [0, '7b9']], [[0, '7b9'], [1, 'maj7'], [0, '7b9'], [1, 'maj7']]],
       kicks: ['x.....x...x.....'], perc: { rim: '...x..x...x.x...' }, inst: { keys: 'piano', lead: 'nylon', bass: 'upright' },
-      key: 4, phrases: { bpm: 85, perc: 'sevperc', gtr: 'sevgtr' } }, // E, as the recorded cadence Am G F E
+      key: 4, phrases: { bpm: 62, perc: 'sevperc', gtr: 'sevgtr' } }, // E, as the recorded cadence Am G F E
     rioja: { scale: MAJ, tempo: [74, 86], swing: 0.15, comp: 'roll',
       bright: [[[0, 'maj7'], [5, 'maj7'], [7, '7'], [0, 'maj7']]], dark: [[[0, 'm7'], [5, 'm7'], [7, '7'], [0, 'm7']]],
       perc: { rim: 'x.....x.....x...' }, inst: { keys: 'piano', lead: 'nylon', bass: 'upright' } },
@@ -1519,7 +1522,7 @@
     if (st) {
       song.style = style;
       song.scale = scaleOf(st, dark);
-      song.tempo = Math.round(st.tempo[0] + r() * (st.tempo[1] - st.tempo[0]));
+      song.tempo = Math.round(TEMPO[0] + r() * (TEMPO[1] - TEMPO[0]));
       if (st.phrases) song.tempo = st.phrases.bpm;
       song.swing = st.swing;
     }
@@ -1577,9 +1580,9 @@
     const notes = [];
     let deg = 5 + Math.floor(r() * 3);
     for (const st of spots) {
-      if (r() < 0.55) continue;
+      if (r() < 0.72) continue; // few notes, held: room between them
       deg = Math.max(2, Math.min(10, deg + pick(r, [-2, -1, -1, 0, 1, 1, 2])));
-      notes.push({ step: st, deg, dur: pick(r, [2, 3, 4, 6]) });
+      notes.push({ step: st, deg, dur: pick(r, [3, 4, 6, 8]) });
     }
     if (!notes.length) notes.push({ step: 0, deg, dur: 6 });
     return notes;
@@ -1602,52 +1605,60 @@
     const add = (part, step, note, vel, dur, extra) => ev.push(Object.assign({ part, step, note, vel, dur }, extra));
     const last = s.bar === s.len - 1;
     const drums = s.name === 'A' || s.name === 'B';
-
-    // Keys: a held chord, or a chord and a softer push before the bar line; a style may play them its way.
     const style = STYLES[song.style] || {};
+    const phrases = drums && style.phrases;
+    // One thing at a time: the melody sings in B, in A's second half and in every other bar of the break, and
+    // with a style's recorded phrases it answers the guitar, taking the odd bars while the guitar takes the even
+    let leadOn = s.name === 'B' || (s.name === 'A' && s.bar >= 4) || (s.name === 'break' && s.bar % 2 === 1);
+    if (phrases) leadOn = s.bar % 2 === 1 && (s.name === 'B' || s.bar >= 2);
+
+    // Keys: a held chord, or a chord and a softer push before the bar line; a style may play them its way. Under
+    // the melody they only hold the chord, softly.
     const comps = [[[0, 16, 1]], [[0, 10, 1], [10, 6, 0.7]], [[0, 6, 1], [6, 4, 0.55], [10, 6, 0.8]]];
     const ways = {
       skank: [[4, 2, 0.9], [12, 2, 0.9]].concat(busy > 0.5 ? [[6, 1, 0.5], [14, 1, 0.5]] : []),
       bossa: [[0, 3, 1], [3, 3, 0.75], [6, 4, 0.85], [10, 2, 0.7], [12, 4, 0.8]],
       marcato: [[0, 3, 1], [4, 3, 0.75], [8, 3, 0.9], [12, 3, 0.75]],
     };
-    const phrases = drums && style.phrases;
-    const comp = phrases ? [] : drums ? ways[style.comp] || comps[Math.min(2, Math.floor(r() * (1 + busy * 2.5)))] : comps[0];
+    const compRoll = r(); // drawn always, so the dice stay in step
+    const held = [[0, 16, leadOn ? 0.6 : 1]];
+    const comp = phrases ? (leadOn ? [[0, 16, 0.5]] : []) : leadOn || !drums ? held
+      : ways[style.comp] || comps[Math.min(1, Math.floor(compRoll * (1 + busy * 1.5)))];
     const spread = style.comp === 'roll' ? 0.035 : 0.014;
     for (const [st, du, vm] of comp)
       voicing.forEach((note, i) => add('keys', st, note, 0.5 * vm * (0.9 + 0.2 * r()), du, { off: i * spread }));
 
     if (drums) {
       const bn = bassNote(chord.root);
-      add('bass', 0, bn, 0.85, 7);
-      if (r() < 0.35 + busy * 0.45) add('bass', pick(r, [7, 10]), r() < 0.5 ? bn : (bn + 7 > 47 ? bn - 5 : bn + 7), 0.6, 4);
-      if (r() < busy * 0.7) { const nb = bassNote(next.root); add('bass', 14, nb + (r() < 0.5 ? -1 : 1), 0.5, 2); }
+      add('bass', 0, bn, 0.85, 12); // one long note a bar, and now and then its fifth late in the bar
+      if (r() < 0.15 + busy * 0.2 && !leadOn) add('bass', 10, bn + 7 > 47 ? bn - 5 : bn + 7, 0.5, 5);
 
       const kick = song.kick[s.name];
       for (let i = 0; i < 16; i++) if (kick[i] === 'x') add('kick', i, 0, i === 0 ? 1 : 0.8, 4);
       if (last && r() < 0.5) add('kick', 15, 0, 0.6, 2);
-      if (phrases) { // a recorded bar of percussion and one of guitar on the bar's chord, each picked by take
-        const pr = rng(hash(song.seed, 90000 + n)), ph = phrases.bpm;
-        add(phrases.perc, 0, null, 0.55, 16, { phrase: ph, take: Math.floor(pr() * 1e6) });
-        add(phrases.gtr, 0, 40 + ((chord.root - song.key + 12) % 12), 0.6, 16, { phrase: ph, take: Math.floor(pr() * 1e6) });
+      if (phrases) { // one recorded percussion bar for the whole section, steady, and a guitar bar on the chord
+        const ph = phrases.bpm, sec = rng(hash(song.seed, 90000 + s.id * 7 + s.cycle * 131));
+        add(phrases.perc, 0, null, 0.6, 16, { phrase: ph, take: Math.floor(sec() * 1e6) });
+        if (!leadOn)
+          add(phrases.gtr, 0, 40 + ((chord.root - song.key + 12) % 12), 0.55, 16,
+            { phrase: ph, take: Math.floor(rng(hash(song.seed, 95000 + n))() * 1e6) });
       } else {
         if (style.snare === undefined) { add('snare', 4, 0, 0.8, 4); add('snare', 12, 0, 0.85, 4); }
         else for (const i of style.snare.split(' ').filter(Boolean)) add('snare', +i, 0, 0.8, 4);
         for (const [drum, pat] of Object.entries(style.perc || {}))
           for (let i = 0; i < 16; i++) if (pat[i] !== '.') add(drum, i, 0, pat[i] === 'X' ? 0.5 : 0.32, 1);
       }
-      for (let i = 0; i < 16; i += 2) {
-        if (i === 14 && r() < 0.18) add('openhat', i, 0, 0.35, 4);
-        else add('hat', i, 0, i % 4 === 0 ? 0.5 : 0.32, 1);
-        if (r() < busy * 0.5) add('hat', i + 1, 0, 0.2, 1);
-      }
-      for (const i of [3, 7, 9, 11, 15]) if (r() < busy * 0.25) add('ghost', i, 0, 0.25, 1);
-      if (s.name === 'B') for (let i = 2; i < 16; i += 4) add('shaker', i, 0, 0.22, 1);
-      if (last) { add('ghost', 13, 0, 0.3, 1); add('ghost', 14, 0, 0.35, 1); }
+      // a steady beat: soft eighth-note hats (none under recorded percussion, which keeps its own time), the
+      // same every bar, and a small fill only at the end of a section
+      if (!phrases)
+        for (let i = 0; i < 16; i += 2) {
+          if (i === 14 && last) add('openhat', i, 0, 0.3, 4);
+          else add('hat', i, 0, i % 4 === 0 ? 0.42 : 0.26, 1);
+        }
+      if (last && !phrases) { add('ghost', 13, 0, 0.3, 1); add('ghost', 14, 0, 0.35, 1); }
     }
 
     // Lead: a two-bar idea for the section, repeated, moved up a step in its second half.
-    const leadOn = s.name === 'B' || (s.name === 'A' && (busy > 0.55 || s.bar >= 4)) || (s.name === 'break' && s.bar % 2 === 1);
     if (leadOn) {
       const half = (s.bar % 2) * 16, lift = s.bar >= 4 && s.name !== 'break' ? 1 : 0;
       for (const m of motif(song, s)) {
@@ -1659,7 +1670,7 @@
     return { section: s, chord, voicing, events: ev };
   }
 
-  const api = { rng, hash, makeSong, section, chordAt, voice, bar, leadNote, TYPES, PENT, FORM_LEN, NAMES, STYLES };
+  const api = { rng, hash, makeSong, section, chordAt, voice, bar, leadNote, TYPES, PENT, FORM_LEN, NAMES, STYLES, TEMPO };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.LOUNGE = api;
 })(this);
@@ -25392,7 +25403,7 @@ AAy7AQAMwwIADMMDAAzDBAAM2wBB7TELHoA7R+xRuD4AAIA/oozWkgAAgD/sUbg+tJsIANCdCQ==
           dark = mood.alt < -6 || mood.rain > 0,
           style = LOUNGE.STYLES[mood.region] ? mood.region : undefined; // the city's region, if the Lounge has it
         o.song = LOUNGE.makeSong(seed, knob("lmood") ?? (dark ? 0.35 : 0.65), style);
-        const tempo = Math.round(70 + r() * 12);
+        const tempo = Math.round(LOUNGE.TEMPO[0] + r() * (LOUNGE.TEMPO[1] - LOUNGE.TEMPO[0]));
         o.v = { tempo: knob("ltempo") ?? o.song.tempo ?? tempo, swing: knob("lswing") ?? o.song.swing ?? 0.35, busy: knob("lbusy"),
           warmth: knob("lwarmth"), wobble: knob("lwobble"), space: knob("lspace"), crackle: knob("lcrackle"),
           rain: knob("lrain") ?? (mood.places === false ? (mood.rain || 0) * 0.6 : 0) }; // else the city's rain

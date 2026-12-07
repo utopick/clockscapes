@@ -15,3 +15,7 @@ synth), bass (the Bass Guitar YR, finger, sampled by Andrea Biasior from a Yamah
 Classical Guitar).
 
 The Rhodes, the kick, the rain, the crackle, the reverb and the tape effects are this project's own code.
+
+sevperc and sevgtr, Seville's one-bar flamenco phrases (cajón, palmas and castanets; rumba guitar on A minor, G, F
+and E), were generated for this project with ACE-Step 1.5 (https://github.com/ACE-Step/ACE-Step-1.5, MIT licence),
+separated with Demucs (htdemucs, MIT) and cut at 85 BPM. The F bars are E bars shifted up a half step.

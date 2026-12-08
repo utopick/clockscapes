@@ -21,6 +21,4 @@ and E), were generated for this project with ACE-Step 1.5 (https://github.com/AC
 separated with Demucs (htdemucs, MIT) and cut at 62 BPM, mono at 22050 Hz.
 
 celtperc (bodhrán, cut at 71 BPM), japperc (soft taiko and wood, 68 BPM) and bossperc (pandeiro, 70 BPM) were made the
-same way. harp, whistle, koto, shaku (shakuhachi), flute, guitarra (Portuguese guitar) and bandon (bandoneón) are
-single notes cut from ACE-Step solo takes: Demucs, then onsets and pyin pitch tracking; each zone's note is the
-note's measured pitch.
+same way.

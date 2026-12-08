@@ -5,7 +5,9 @@ cut for simirythm, a sister project.
 
 From the Versilian Community Sample Library by Versilian Studios (https://github.com/sgossner/VCSL): piano (the
 Yamaha upright piano, its two softest layers), vibes (the vibraphone with soft mallets), and hat, openhat,
-snare, ghost and shaker.
+snare, ghost and shaker. Also from VCSL, for the regional styles: harp (Folk Harp, Ethan Winer's, its softer
+layer), zither (Dan Tranh, Normal, mf), recorder (Baroque Tenor Recorder, Sustain) and marimba (Marimba, medium
+hits), each note checked against its measured pitch, mono at 22050 Hz.
 
 From the Versilian Studios Chamber Orchestra 2, Community Edition (https://github.com/sgossner/VSCO-2-CE):
 upright, the solo contrabass played pizzicato.

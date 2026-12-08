@@ -9360,7 +9360,7 @@ AAy7AQAMwwIADMMDAAzDBAAM2wBB7TELHoA7R+xRuD4AAIA/oozWkgAAgD/sUbg+tJsIANCdCQ==
       };
       let CONFIG = structuredClone(DEFAULT_CONFIG);
       // the version shown in LICENSE; android/app/build.gradle.kts has the same versionName (a test checks it)
-      const APP_VERSION = "1.7.0";
+      const APP_VERSION = "1.7.2";
       const PARAMS = new URLSearchParams(location.search); // debug parameters, see the comment at the top of the script
 
       // ==== Time helpers ====
@@ -28259,7 +28259,9 @@ AAy7AQAMwwIADMMDAAzDBAAM2wBB7TELHoA7R+xRuD4AAIA/oozWkgAAgD/sUbg+tJsIANCdCQ==
       const settingsNews = "BroadcastChannel" in window ? new BroadcastChannel("clockscapes-settings") : null;
       async function reloadConfig() {
         const config = await savedConfig();
-        if (!config || JSON.stringify(config) === JSON.stringify(CONFIG)) return;
+        // the weather may have changed while the page slept (a locked phone runs no timers), even when
+        // the settings did not: the wallpaper and the car call this every time they come back on screen
+        if (!config || JSON.stringify(config) === JSON.stringify(CONFIG)) return refreshAllWeather(false);
         CONFIG = config;
         music.variation = CONFIG.music.variation;
         buildColumns();

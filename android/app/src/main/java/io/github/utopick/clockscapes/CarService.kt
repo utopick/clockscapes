@@ -168,6 +168,8 @@ class ClockScreen(car: CarContext) : Screen(car) {
         })
         lifecycle.addObserver(object : DefaultLifecycleObserver {
             override fun onStart(owner: LifecycleOwner) {
+                // the weather may be old if the page slept since the last drive
+                page.js("window.reloadConfig && reloadConfig()")
                 tick.postDelayed(read, 3_000) // once the page has drawn its clocks
             }
 

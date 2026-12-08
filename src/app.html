@@ -1409,16 +1409,18 @@
   //   comp: how the keys play the chords: 'skank' (reggae's off-beat stabs), 'bossa' (the guitar's syncopation),
   //     'marcato' (tango's four even chords), 'roll' (each note a little after the last, like a strum)
   //   inst: the suggested sounds, { keys, lead, bass }, from the menus
-  //   phrases: recorded one-bar phrases that play in place of the keys and the snare in the A and B sections,
-  //     { bpm, perc, gtr }: a set of percussion bars and a set of guitar bars (one zone note per chord, 40 plus
-  //     its semitones above the key), all recorded at bpm, so the song keeps that tempo; key: a fixed key (the
-  //     guitar bars were played in it)
+  //   phrases: recorded one-bar phrases, { bpm, perc, gtr }, each optional: perc, a set of percussion bars that
+  //     plays in the grooves in place of the snare, hats and perc pattern (at the song's tempo, a little faster or
+  //     slower than bpm); gtr, a set of chord bars (one zone note per chord, 40 plus its semitones above the key)
+  //     that plays every bar in place of the keys, and as they were played at bpm in key, the song keeps both
+  //   key: a fixed key
   const MAJ = [0, 2, 4, 7, 9], MIN = [0, 3, 5, 7, 10];
   const STYLES = {
     celtic: { scale: { bright: [0, 2, 4, 7, 9], dark: [0, 2, 3, 7, 9] }, tempo: [74, 86], swing: 0.45,
       bright: [[[0, 'add9'], [10, 'add9'], [5, 'add9'], [0, 'add9']], [[0, 'add9'], [7, 'sus'], [10, 'add9'], [0, 'add9']]],
       dark: [[[0, 'm7'], [10, 'add9'], [0, 'm7'], [5, 'add9']], [[0, 'madd9'], [3, 'add9'], [10, 'add9'], [0, 'madd9']]],
-      perc: { ghost: 'x.....x.x.....x.' }, inst: { keys: 'piano', lead: 'nylon', bass: 'upright' } },
+      perc: { ghost: 'x.....x.x.....x.' }, inst: { keys: 'harp', lead: 'whistle', bass: 'upright' },
+      phrases: { bpm: 71, perc: 'celtperc' } }, // bodhrán
     galicia: { scale: MAJ, tempo: [66, 74], swing: 0,
       bright: [[[0, 'add9'], [10, 'add9'], [0, 'add9'], [7, 'sus']], [[0, 'add9'], [5, 'add9'], [7, 'sus'], [0, 'add9']]],
       kicks: ['x.....x.........'], perc: { rim: '..x..x..x..x..x.' }, inst: { keys: 'piano', lead: 'nylon', bass: 'upright' } },
@@ -1438,7 +1440,8 @@
       kicks: ['x...x...x...x...'], perc: { openhat: '..x...x...x...x.' }, inst: { keys: 'epiano', lead: 'vibes', bass: 'bass' } },
     japan: { scale: [0, 2, 3, 7, 8], tempo: [66, 78], swing: 0.15,
       dark: [[[0, 'm9'], [8, 'maj7'], [0, 'm9'], [8, 'maj7']], [[0, 'm7'], [5, 'm7'], [8, 'maj9'], [7, 'sus']]],
-      kicks: ['x..........x....'], inst: { keys: 'epiano', lead: 'nylon', bass: 'bass' } },
+      kicks: ['x..........x....'], inst: { keys: 'koto', lead: 'shaku', bass: 'bass' },
+      phrases: { bpm: 68, perc: 'japperc' } }, // soft taiko and wood
     india: { scale: { bright: [0, 2, 4, 7, 10], dark: [0, 2, 3, 7, 10] }, tempo: [70, 84], swing: 0.1,
       bright: [[[0, '7'], [0, 'sus'], [10, 'add9'], [0, '7']]], dark: [[[0, 'm7'], [0, 'm7'], [10, 'add9'], [0, 'm7']]],
       perc: { rim: 'x.....x...x.....' }, inst: { keys: 'epiano', lead: 'nylon', bass: 'bass' } },
@@ -1468,13 +1471,14 @@
     bossa: { tempo: [70, 80], swing: 0.08, comp: 'bossa',
       bright: [[[0, 'maj9'], [2, '9'], [2, 'm9'], [7, '9']], [[0, 'maj7'], [9, 'm7'], [2, 'm9'], [7, '7b9']]],
       dark: [[[0, 'm9'], [5, '9'], [10, 'maj9'], [7, '7b9']]],
-      kicks: ['x..x....x..x....'], perc: { rim: 'x..x..x...x..x..' }, inst: { keys: 'rhodes', lead: 'piano', bass: 'upright' } },
+      kicks: ['x..x....x..x....'], perc: { rim: 'x..x..x...x..x..' }, inst: { keys: 'nylon', lead: 'flute', bass: 'upright' },
+      phrases: { bpm: 70, perc: 'bossperc' } }, // pandeiro
     fado: { scale: [0, 2, 5, 7, 10], tempo: [60, 66], swing: 0.1, comp: 'roll',
       dark: [[[0, 'm6'], [7, '7'], [0, 'm6'], [0, '6']], [[0, 'm7'], [5, 'm6'], [7, '7'], [0, 'm6']]],
-      inst: { keys: 'piano', lead: 'nylon', bass: 'upright' } },
+      inst: { keys: 'guitarra', lead: 'nylon', bass: 'upright' } },
     tango: { scale: [0, 2, 3, 7, 8], tempo: [62, 72], swing: 0, comp: 'marcato',
       dark: [[[0, 'm6'], [7, '7b9'], [0, 'm6'], [5, 'm6']], [[0, 'mmaj7'], [8, 'maj7'], [7, '7b9'], [0, 'm6']]],
-      kicks: ['x...x...x...x...'], snare: '', inst: { keys: 'piano', lead: 'piano', bass: 'upright' } },
+      kicks: ['x...x...x...x...'], snare: '', inst: { keys: 'bandon', lead: 'piano', bass: 'upright' } },
     country: { scale: MAJ, tempo: [76, 88], swing: 0.25, comp: 'roll',
       bright: [[[0, '6'], [5, '6'], [0, '6'], [7, '7']]], kicks: ['x.......x.......'],
       inst: { keys: 'piano', lead: 'nylon', bass: 'upright' } },
@@ -1526,7 +1530,7 @@
       // the style's own tempo, from the old 60 to 95 range scaled into TEMPO: faster styles still sit higher and vary
       const own = st.tempo[0] + r() * (st.tempo[1] - st.tempo[0]);
       song.tempo = Math.round(TEMPO[0] + ((Math.min(95, Math.max(60, own)) - 60) / 35) * (TEMPO[1] - TEMPO[0]));
-      if (st.phrases) song.tempo = st.phrases.bpm;
+      if (st.phrases?.gtr) song.tempo = st.phrases.bpm;
       song.swing = Math.min(0.2, st.swing); // the references are nearly straight
     }
     return song;
@@ -1618,7 +1622,7 @@
 
     // Keys: in the grooves a style's way or a lo-fi comp, elsewhere a held chord; a style's recorded guitar
     // plays this part instead, every bar
-    if (ph) {
+    if (ph?.gtr) {
       add(ph.gtr, 0, 40 + ((chord.root - song.key + 12) % 12), 0.6, 16,
         { phrase: ph.bpm, take: Math.floor(rng(hash(song.seed, 95000 + n))() * 1e6) });
     } else {
@@ -1642,7 +1646,7 @@
 
       const kick = song.kick.A;
       for (let i = 0; i < 16; i++) if (kick[i] === 'x') add('kick', i, 0, i === 0 ? 1 : 0.85, 4);
-      if (ph) { // one recorded percussion bar per section, steady, as the snare and hats
+      if (ph?.perc) { // one recorded percussion bar per section, steady, as the snare and hats
         const sec = rng(hash(song.seed, 90000 + s.id * 7 + s.cycle * 131));
         add(ph.perc, 0, null, 0.7, 16, { phrase: ph.bpm, take: Math.floor(sec() * 1e6) });
       } else {
@@ -25384,8 +25388,10 @@ AAy7AQAMwwIADMMDAAzDBAAM2wBB7TELHoA7R+xRuD4AAIA/oozWkgAAgD/sUbg+tJsIANCdCQ==
       }
       const LOUNGE_PARTS = [ // the Lounge's menus: [knob, label, default, choices as [value, name]]
         // ("" is "by the place": the city's style picks, or the Lounge's default where there is none)
-        ["lkeys", "Keys", "rhodes", [["", "by the place"], ["rhodes", "Rhodes"], ["epiano", "FM piano"], ["piano", "piano"]]],
-        ["llead", "Melody", "vibes", [["", "by the place"], ["vibes", "vibes"], ["piano", "piano"], ["nylon", "guitar"], ["rhodes", "Rhodes"]]],
+        ["lkeys", "Keys", "rhodes", [["", "by the place"], ["rhodes", "Rhodes"], ["epiano", "FM piano"], ["piano", "piano"], ["nylon", "guitar"],
+          ["harp", "harp"], ["koto", "koto"], ["bandon", "bandoneón"], ["guitarra", "Portuguese guitar"]]],
+        ["llead", "Melody", "vibes", [["", "by the place"], ["vibes", "vibes"], ["piano", "piano"], ["nylon", "guitar"], ["rhodes", "Rhodes"],
+          ["flute", "flute"], ["whistle", "tin whistle"], ["shaku", "shakuhachi"]]],
         ["lbass", "Bass", "bass", [["", "by the place"], ["bass", "electric"], ["upright", "upright"]]],
       ];
       // which recordings play: the Lounge's own (lounge/samples) or the page's (script#lofi-samples)
@@ -25415,7 +25421,7 @@ AAy7AQAMwwIADMMDAAzDBAAM2wBB7TELHoA7R+xRuD4AAIA/oozWkgAAgD/sUbg+tJsIANCdCQ==
         o.sets = {};
         const ph = LOUNGE.STYLES[style]?.phrases;
         return [o.parts.keys, o.parts.lead, o.parts.bass, "hat", "openhat", "snare", "ghost", "shaker", "rim"]
-          .concat(ph ? [ph.perc, ph.gtr] : []);
+          .concat(ph ? [ph.perc, ph.gtr].filter(Boolean) : []);
       }
       // Which recording plays a note. Of the Lounge's own: the layer by velocity, then the nearest note (a drum's
       // take at random).
@@ -25433,11 +25439,13 @@ AAy7AQAMwwIADMMDAAzDBAAM2wBB7TELHoA7R+xRuD4AAIA/oozWkgAAgD/sUbg+tJsIANCdCQ==
         const cands = note == null ? zones : zones.filter((z) => z.note === note);
         return cands.length ? cands[ph.take % cands.length] : undefined;
       }
-      // Else of this page's 11 kHz recordings (no ghost notes there: a soft snare; the guitar is "spanish"):
+      // Else of this page's 11 kHz recordings (no ghost notes there: a soft snare):
       // [set, its note nearest (as [root, loop start, loop end, data]), velocity], or nothing
       function pageZone(set, note, vel) {
         if (set === "ghost") (set = "snare"), (vel *= 0.5);
-        if (set === "nylon") set = "spanish";
+        // the regional instruments, as the nearest of these
+        set = { nylon: "spanish", harp: "spanish", koto: "spanish", guitarra: "spanish", whistle: "recorder", shaku: "flute",
+          bandon: "accordion" }[set] || set;
         const notes = LOFI.samples()[set];
         if (!notes?.length) return;
         const near = (x, y) => (Math.abs(y[0] - note) < Math.abs(x[0] - note) ? y : x);

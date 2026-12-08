@@ -25456,6 +25456,32 @@ AAy7AQAMwwIADMMDAAzDBAAM2wBB7TELHoA7R+xRuD4AAIA/oozWkgAAgD/sUbg+tJsIANCdCQ==
           note = LOUNGE.leadNote(o.song, 1 + Math.round(clamp(x, 0, 1) * 10));
         return [{ part: "lead", note, vel: 0.25 + 0.5 * clamp(y, 0, 1), dur: 3 }, k * sd + (k % 2 ? o.v.swing * sd * 0.62 : 0), sd];
       }
+      // The city's sounds from recordings (lounge/samples/amb*, Freesound field recordings, CC0), for LoungeSong:
+      // the beds a sheet asks for (LOFI.song's crowd, rain, sea, wind, birds, crickets) as pieces SEG seconds long
+      // with their fades baked in, overlapped by XF so they cross-fade, in an order of their own; and now and then
+      // a train going past (about one every 75 s) or thunder (in a storm, one every 25 s or so). Returns the sets
+      // and [set, take, time from the start, gain, speed] for each piece, the same for the same seed.
+      const AMB_SEG = 16, AMB_XF = 2;
+      function loungePlaces(sheet, seed, len) {
+        const r = LOUNGE.rng(LOUNGE.hash(seed, 77000)),
+          beds = [["ambcrowd", 0.55 * sheet.crowd], ["ambtraffic", 0.3 * sheet.crowd], ["ambrain", 0.75 * sheet.rain],
+            ["ambsea", sheet.sea ? 0.5 : 0], ["ambwind", sheet.wind > 0.15 ? 0.5 * sheet.wind : 0],
+            ["ambbirds", 0.45 * sheet.birds], ["ambcrickets", 0.4 * sheet.crickets]].filter(([, g]) => g > 0.02),
+          out = [];
+        for (const [set, gain] of beds)
+          for (let t = -r() * AMB_SEG, last = -1; t < len; t += AMB_SEG - AMB_XF) {
+            let take = Math.floor(r() * 64);
+            if (take === last) take++;
+            out.push([set, (last = take), t, gain, 0.97 + r() * 0.06]);
+          }
+        const events = (set, every, gain) => {
+          for (let t = 4 + r() * every; t < len - 8; t += every * (0.5 + r()))
+            out.push([set, Math.floor(r() * 64), t, gain * (0.6 + r() * 0.4), 0.95 + r() * 0.1]);
+        };
+        if (sheet.trains) events("ambtrain", 75, 0.55);
+        if (sheet.thunder) events("ambthunder", 25, 0.7);
+        return { sets: [...new Set(out.map((p) => p[0]))], pieces: out };
+      }
       class LoungeSong {
         constructor(seed, mood, fade) {
           const ctx = audioCtx,
@@ -25470,7 +25496,9 @@ AAy7AQAMwwIADMMDAAzDBAAM2wBB7TELHoA7R+xRuD4AAIA/oozWkgAAgD/sUbg+tJsIANCdCQ==
           this.out.connect(musicIn());
           // it starts when its recordings are in (at once once they have loaded): musicTick waits for its end
           this.end = this.stopAt = Infinity;
-          Promise.all(sets.filter((n) => n !== "rhodes" && loungeSource() === "lounge").map((n) =>
+          const sheet = LOFI.song(seed, mood),
+            places = sheet.places && loungeSource() === "lounge" ? loungePlaces(sheet, seed, (this.bars * 16 * 60) / v.tempo / 4) : null;
+          Promise.all(sets.concat(places?.sets || []).filter((n) => n !== "rhodes" && loungeSource() === "lounge").map((n) =>
             loungeSet(n).then((z) => (this.sets[n] = z), () => {}))).then(() => {
             if (this.gone || this.stopAt < Infinity) return; // stopped or replaced while it loaded
             const at = Math.max(now, ctx.currentTime + 0.05);
@@ -25478,9 +25506,10 @@ AAy7AQAMwwIADMMDAAzDBAAM2wBB7TELHoA7R+xRuD4AAIA/oozWkgAAgD/sUbg+tJsIANCdCQ==
             this.end = this.stopAt = at + (this.bars * 16 * 60) / v.tempo / 4;
             this.out.gain.setValueAtTime(0, at);
             this.out.gain.linearRampToValueAtTime(0.42, at + fade); // as loud as Clockscapes' engine (measured)
-            // the city's sounds (rain, birds, waves, voices, trains) from Clockscapes' engine, with no music
-            const sheet = LOFI.song(seed, mood);
-            if (sheet.places)
+            // the city's sounds (rain, birds, waves, voices, trains): recorded, or when the recordings aren't
+            // there (Clockscapes' own sound set, or they failed to load) from Clockscapes' engine, with no music
+            if (places && places.sets.every((n) => this.sets[n]?.length)) this.ambience(places.pieces, at);
+            else if (sheet.places)
               this.place = new LOFI.Player(ctx, musicIn(), { ...sheet, placesOnly: true, crackle: 0,
                 bars: Math.ceil((this.end - at) / (16 * 15 / sheet.bpm)) }, at, fade, {});
             this.ready = true;
@@ -25533,6 +25562,22 @@ AAy7AQAMwwIADMMDAAzDBAAM2wBB7TELHoA7R+xRuD4AAIA/oozWkgAAgD/sUbg+tJsIANCdCQ==
           loop(LoungeSong.crackle(ctx), v.crackle * 0.55, bq("highpass", 900));
           this.drops = g(1);
           this.drops.connect(comp);
+          this.amb = g(1); // the recorded city: after the tape and the compressor, so its highs stay
+          this.amb.connect(this.out);
+        }
+        // the recorded city (loungePlaces), every piece scheduled at once from at
+        ambience(pieces, at) {
+          for (const [set, take, t, gain, rate] of pieces) {
+            const zones = this.sets[set],
+              buf = zones[take % zones.length].buf,
+              skip = Math.max(0, -t) * rate;
+            if (skip >= buf.duration) continue;
+            const s = new AudioBufferSourceNode(audioCtx, { buffer: buf, playbackRate: rate }),
+              gn = new GainNode(audioCtx, { gain });
+            s.connect(gn).connect(this.amb);
+            s.start(at + Math.max(0, t), skip);
+            this.nodes.push(s);
+          }
         }
         static cache(ctx, key, make) {
           let c = loungeBufs.get(ctx);

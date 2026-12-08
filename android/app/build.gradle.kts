@@ -57,8 +57,8 @@ android {
         applicationId = "io.github.utopick.clockscapes"
         minSdk = 26
         targetSdk = 36
-        versionCode = 14
-        versionName = "1.7.2"
+        versionCode = 15
+        versionName = "1.8.0"
     }
 
     // Two builds of the same app. "weather" is the real one. "navtest" is a test build with its own name and

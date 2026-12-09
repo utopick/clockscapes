@@ -59,6 +59,7 @@ android {
         targetSdk = 36
         versionCode = 16
         versionName = "1.8.0"
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
     // Two builds of the same app. "weather" is the real one. "navtest" is a test build with its own name and
@@ -123,4 +124,6 @@ android {
 dependencies {
     implementation("androidx.webkit:webkit:1.12.1")
     implementation("androidx.car.app:app:1.7.0")
+    androidTestImplementation("androidx.test:runner:1.6.2")
+    androidTestImplementation("androidx.test.ext:junit:1.2.1")
 }

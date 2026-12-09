@@ -50,9 +50,9 @@ object Web {
         .addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(context))
         .build()
 
-    /** [autoplay] lets the page start sound without a tap (the car); [query] adds URL parameters. */
+    /** [autoplay] lets the page start sound without a tap (the car); [query] adds URL parameters; [onLoaded] runs when the page has loaded. */
     @SuppressLint("SetJavaScriptEnabled")
-    fun make(context: Context, autoplay: Boolean = false, query: String = ""): WebView {
+    fun make(context: Context, autoplay: Boolean = false, query: String = "", onLoaded: (() -> Unit)? = null): WebView {
         val loader = loader(context)
         watchCar(context)
         // the page registers sw.js; its requests must come from the assets too
@@ -71,6 +71,11 @@ object Web {
             webViewClient = object : WebViewClientCompat() {
                 override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? =
                     loader.shouldInterceptRequest(request.url)
+
+                override fun onPageFinished(view: WebView, url: String?) {
+                    super.onPageFinished(view, url)
+                    onLoaded?.invoke()
+                }
 
                 // links out of the app (GitHub, Open-Meteo) open in the browser
                 override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {

@@ -33,6 +33,9 @@ class CarMusic : MediaBrowserService() {
 
         /** The running service, so the page's ClockscapesAndroid.musicState reaches it (see Web.Bridge). */
         var current: CarMusic? = null
+
+        /** The car screen while it can play (its page exists); a screen whose surface is gone plays nothing. */
+        private fun liveCar() = ClockScreen.current?.takeIf { it.live }
     }
 
     private lateinit var session: MediaSession
@@ -79,7 +82,7 @@ class CarMusic : MediaBrowserService() {
             // open on the phone, its page: Android Auto's media card and the lock screen's media player show
             // this session, so their buttons go to that page instead of starting a second music here.
             override fun onPlay() {
-                val car = ClockScreen.current
+                val car = liveCar()
                 when {
                     car != null -> car.setMusic(true)
                     MainActivity.open -> MainActivity.js(MusicNotice.JS_PLAY)
@@ -88,18 +91,19 @@ class CarMusic : MediaBrowserService() {
             }
             override fun onPlayFromMediaId(mediaId: String?, extras: Bundle?) = onPlay()
             override fun onPause() {
-                val car = ClockScreen.current
+                val car = liveCar()
                 if (car != null) return car.setMusic(false)
                 if (MusicNotice.playing) MainActivity.js(MusicNotice.JS_STOP)
                 if (playing) stop()
             }
             override fun onStop() = onPause()
             override fun onSkipToNext() {
-                val car = ClockScreen.current
+                val car = liveCar()
                 when {
                     car != null -> car.next()
+                    playing -> page.js("if (musicOn()) nextSong(3)")
                     MusicNotice.playing -> MainActivity.js(MusicNotice.JS_NEXT)
-                    else -> page.js("if (musicOn()) nextSong(3)")
+                    else -> onPlay() // nothing plays yet: Next from the car starts the music
                 }
             }
         })
@@ -142,8 +146,8 @@ class CarMusic : MediaBrowserService() {
             }, Handler(Looper.getMainLooper()))
             frames = reader
             page.attach(reader.surface, W, H, 160)
-            // the page may still be loading: musicPlay is retried until it exists
-            page.js("(function go(){ window.musicPlay ? musicPlay(true) : setTimeout(go, 300) })()")
+            // SurfacePage holds this back until the page has loaded
+            page.js("musicPlay(true)")
         } else page.js("musicPlay(true)")
         playing = true
         publish()
@@ -160,7 +164,8 @@ class CarMusic : MediaBrowserService() {
     /** The page's music changed song or stopped (from ClockscapesAndroid.musicState). */
     fun state(on: Boolean, song: String) {
         title = song
-        if (!on && !resumeOnGain) {
+        if (on) playing = true // the page is the truth: a song is sounding, so the card must not say paused
+        else if (!resumeOnGain) {
             playing = false
             audio.abandonAudioFocusRequest(focus)
         }
@@ -169,7 +174,7 @@ class CarMusic : MediaBrowserService() {
 
     /** Shows this player's song, or the car screen's while that is open, or the phone app's while it plays. */
     fun publish() {
-        val car = ClockScreen.current
+        val car = liveCar()
         val phone = car == null && !playing && MusicNotice.playing
         val playing = car?.playing ?: (playing || phone)
         session.setMetadata(
@@ -187,7 +192,7 @@ class CarMusic : MediaBrowserService() {
                         PlaybackState.ACTION_STOP or PlaybackState.ACTION_SKIP_TO_NEXT or
                         PlaybackState.ACTION_PLAY_FROM_MEDIA_ID
                 )
-                .setState(if (playing) PlaybackState.STATE_PLAYING else PlaybackState.STATE_PAUSED, 0, 1f)
+                .setState(if (playing) PlaybackState.STATE_PLAYING else PlaybackState.STATE_PAUSED, PlaybackState.PLAYBACK_POSITION_UNKNOWN, 1f)
                 .build()
         )
     }

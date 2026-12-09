@@ -164,7 +164,13 @@ class ClockScreen(car: CarContext) : Screen(car) {
                 }
             }
 
-            override fun onSurfaceDestroyed(container: SurfaceContainer) = page.detach()
+            override fun onSurfaceDestroyed(container: SurfaceContainer) {
+                page.detach() // its music stops with it (SurfacePage.detach), so this screen no longer plays
+                resumeOnGain = false
+                if (playing) audio.abandonAudioFocusRequest(focus)
+                playing = false
+                publish()
+            }
         })
         lifecycle.addObserver(object : DefaultLifecycleObserver {
             override fun onStart(owner: LifecycleOwner) {
@@ -186,6 +192,10 @@ class ClockScreen(car: CarContext) : Screen(car) {
     }
 
     fun owns(view: WebView) = page.has(view)
+
+    /** Whether the car screen's page exists. The screen outlives its surface (the car shows another app), and then
+     *  it can play nothing, so Android Auto's media card must not follow it (CarMusic). */
+    val live get() = page.attached
 
     fun picture(scene: Bitmap) {
         art = scene

@@ -194,7 +194,7 @@ test("lofi.c plays a Lounge song, takes a tap's note while it plays and knows wh
   const n = 44100, p = c.malloc(n * 2), name = str("test/1_0_0.flac");
   new Int16Array(c.memory.buffer, p, n).forEach((_, i, a) => (a[i] = Math.round(8000 * Math.sin((2 * Math.PI * 220 * i) / 44100))));
   c.lofi_sample(name, p, n, 44100);
-  const song = "lounge 0.55 0.3 0.3 0 0 4\nlsmp test/1_0_0.flac 0 0.2 1 0.3 0.8 0.1 2\nlrhodes 1 60 0.3 0.5 0\nlkick 1.5 1 0.35\nlsmp nothing 0 2 1 0.3 0.8 0.1 2";
+  const song = "lounge 0.55 0.3 0.3 0 0 4\nlsmp test/1_0_0.flac 0 0.2 1 0.3 0.8 0.1 2\nlrhodes 1 60 0.3 0.5 0\nlkick 1.5 1 0.35\nlsmp nothing 0 2 1 0.3 0.8 0.1 2\nlsmp test/1_0_0.flac 0 3.6 1 30 0.3 0.1 5";
   c.lofi_start(7, str(song), 0, 0.01);
   const out = c.malloc(512), x = new Float32Array(4 * 48000);
   for (let i = 0; i < x.length; i += 128) {
@@ -211,7 +211,7 @@ test("lofi.c plays a Lounge song, takes a tap's note while it plays and knows wh
   // the recording, the Rhodes, the kick and the tap's note all sound (after the tape's 21 ms), a missing
   // recording is silent, and nothing plays before the first note
   assert.ok(rms(0, 0.2) < 1e-3, `${rms(0, 0.2)} before the first note`);
-  for (const [a, b, what] of [[0.25, 0.5, "the recording"], [1.03, 1.3, "the Rhodes"], [1.53, 1.6, "the kick"], [3.03, 3.3, "the tap"]])
+  for (const [a, b, what] of [[0.25, 0.5, "the recording"], [1.03, 1.3, "the Rhodes"], [1.53, 1.6, "the kick"], [3.03, 3.3, "the tap"], [3.7, 3.95, "the recorded city (part 5)"]])
     assert.ok(rms(a, b) > 0.01, `${what}: ${rms(a, b)}`);
   assert.ok(rms(2.4, 2.9) < rms(3.03, 3.3) / 10, "the missing recording played something");
 });

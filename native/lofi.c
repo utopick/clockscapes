@@ -131,7 +131,7 @@ typedef struct {
   Src src[2];
   Flt flt[2];
 } Voice;
-enum { TONE, BUS, AMB, LKEYS, LLEAD, LBASS, LDRUMS, LDROPS }; // L...: a Lo-fi Lounge song's parts (Lounge below)
+enum { TONE, BUS, AMB, LKEYS, LLEAD, LBASS, LDRUMS, LDROPS, LAMB }; // L...: a Lo-fi Lounge song's parts (Lounge below)
 
 // t: when it plays, from the song's start; smp: the recording a Lounge "lsmp" plays
 typedef struct { double t; char name[12]; float a[6]; uint8_t lane; int16_t smp; } Ev;
@@ -432,7 +432,7 @@ static float comp(Comp *c, float x) {
 
 struct Lounge {
   float warmth, wobble, space, crackle, rain, drive, tdrive, verb, ph[2];
-  float in[5][BLK]; // what the keys, lead, bass, drums and raindrops play in this block
+  float in[6][BLK]; // what the keys, lead, bass, drums, raindrops and the recorded city play in this block
   Param duck;       // the keys' gain, ducked by each kick
   Bq bassLp, drumLp, tapeLp, tapeHp, rainHp, rainLp, crackHp;
   float wow[WOW];
@@ -497,7 +497,7 @@ static void lsmp(Ctx c, const Ev *e) {
   const float *a = e->a;
   double t = c.at + a[0];
   int part = (int)a[5];
-  if (e->smp < 0 || part < 0 || part > 3) return;
+  if (e->smp < 0 || part < 0 || part > 5 || part == 4) return; // 5: the recorded city (LoungeSong.amb)
   Voice *v = nv(c.k, LKEYS + part, t, t + a[2] + a[4] * 2);
   if (!v) return;
   v->nowob = 1, v->freq.v0 = a[1];
@@ -956,7 +956,8 @@ static void loungeBlock(Song *s, double T, float *out) {
     y += bq(&L->rainLp, bq(&L->rainHp, noise[L->rainPos])) * L->rain * L->rain * 0.22f;
     y += bq(&L->crackHp, crackle[L->crackPos]) * L->crackle * 0.55f + L->in[4][i];
     L->rainPos = (L->rainPos + 1) % NN, L->crackPos = (L->crackPos + 1) % NC;
-    out[i] += comp(&L->comp, y) * 0.42f * (f0 + (f1 - f0) * fr); // 0.42: as loud as Clockscapes' engine
+    // the recorded city joins after the compressor, as LoungeSong's amb does, so its highs stay
+    out[i] += (comp(&L->comp, y) + L->in[5][i]) * 0.42f * (f0 + (f1 - f0) * fr); // 0.42: as loud as Clockscapes' engine
   }
 }
 

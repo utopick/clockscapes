@@ -26976,11 +26976,14 @@ ANCdCQ==
           // a tapped building's outline lights up and fades (tapBuilding)
           this.glows = (this.glows || []).filter((gl) => t - gl.t0 < 700);
           for (const { a, b, t0 } of this.glows) {
-            const r = this.roof;
+            // every pixel just outside the building (its 8 neighbours touch it), one bar per column, so a step
+            // in the roof is drawn too and the corners meet
+            const h = (x) => (x >= a && x <= b ? this.roof[x] : G);
             g.fillStyle = `rgba(255, 226, 150, ${(1 - (t - t0) / 700).toFixed(2)})`;
-            for (let x = a; x <= b; x++) g.fillRect(x, r[x] - 1, 1, 1);
-            g.fillRect(a - 1, r[a], 1, G - r[a]);
-            g.fillRect(b + 1, r[b], 1, G - r[b]);
+            for (let x = a - 1; x <= b + 1; x++) {
+              const y0 = Math.min(h(x - 1), h(x), h(x + 1)) - 1;
+              g.fillRect(x, y0, 1, h(x) - y0);
+            }
           }
           drawWheels(g, e, REDUCED_MOTION.matches ? 0 : t);
           drawBeams(g, e, REDUCED_MOTION.matches ? 0 : t);

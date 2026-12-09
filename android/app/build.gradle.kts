@@ -57,7 +57,7 @@ android {
         applicationId = "io.github.utopick.clockscapes"
         minSdk = 26
         targetSdk = 36
-        versionCode = 15
+        versionCode = 16
         versionName = "1.8.0"
     }
 

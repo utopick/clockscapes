@@ -63106,9 +63106,9 @@ ANCdCQ==
         const r = LOUNGE.rng(LOUNGE.hash(seed, 77000)),
           // a bed is a background: a song plays at about -18 dB and one bed here at about -37; with four at once
           // (voices, traffic, birds, wind) they were 10 dB under the music, so each sits 4 dB lower than it first did
-          beds = [["ambcrowd", 0.35 * sheet.crowd], ["ambtraffic", 0.18 * sheet.crowd], ["ambrain", 0.55 * sheet.rain],
-            ["ambsea", sheet.sea ? 0.32 : 0], ["ambwind", sheet.wind > 0.15 ? 0.32 * sheet.wind : 0],
-            ["ambbirds", 0.3 * sheet.birds], ["ambcrickets", 0.26 * sheet.crickets]].filter(([, g]) => g > 0.02),
+          beds = [["ambcrowd", 0.55 * sheet.crowd], ["ambtraffic", 0.3 * sheet.crowd], ["ambrain", 0.75 * sheet.rain],
+            ["ambsea", sheet.sea ? 0.5 : 0], ["ambwind", sheet.wind > 0.15 ? 0.5 * sheet.wind : 0],
+            ["ambbirds", 0.45 * sheet.birds], ["ambcrickets", 0.4 * sheet.crickets]].filter(([, g]) => g > 0.02),
           out = [];
         for (const [set, gain] of beds)
           for (let t = -r() * AMB_SEG, take = Math.floor(r() * 64); t < len; t += AMB_SEG - AMB_XF) {
@@ -63119,8 +63119,8 @@ ANCdCQ==
           for (let t = 4 + r() * every; t < len - 8; t += every * (0.5 + r()))
             out.push([set, Math.floor(r() * 64), t, gain * (0.6 + r() * 0.4), 0.95 + r() * 0.1]);
         };
-        if (sheet.trains) events("ambtrain", 75, 0.35); // the trains' files are 4 dB louder than the beds'
-        if (sheet.thunder) events("ambthunder", 25, 0.45);
+        if (sheet.trains) events("ambtrain", 75, 0.55); // the trains' files are 4 dB louder than the beds'
+        if (sheet.thunder) events("ambthunder", 25, 0.7);
         return { sets: [...new Set(out.map((p) => p[0]))], pieces: out };
       }
       class LoungeSong {

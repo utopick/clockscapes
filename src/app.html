@@ -1371,9 +1371,11 @@
     7: [0, 4, 7, 10], 9: [0, 4, 7, 10, 14], m7b5: [0, 3, 6, 10], '7b9': [0, 4, 7, 10, 13],
     // the folk styles' plainer colours, still four notes: a sixth, an added ninth, a suspended fourth
     6: [0, 4, 7, 9], m6: [0, 3, 7, 9], add9: [0, 4, 7, 14], madd9: [0, 3, 7, 14], sus: [0, 5, 7, 10], mmaj7: [0, 3, 7, 11],
+    // the guitar's plain chords, the root doubled on top, and flamenco's E with the F above it
+    m: [0, 3, 7, 12], M: [0, 4, 7, 12], Mb9: [0, 4, 7, 13],
   };
   const LABEL = { maj7: 'maj7', maj9: 'maj9', m7: 'm7', m9: 'm9', 7: '7', 9: '9', m7b5: 'm7♭5', '7b9': '7♭9',
-    6: '6', m6: 'm6', add9: 'add9', madd9: 'm(add9)', sus: '7sus4', mmaj7: 'm(maj7)' };
+    6: '6', m6: 'm6', add9: 'add9', madd9: 'm(add9)', sus: '7sus4', mmaj7: 'm(maj7)', m: 'm', M: '', Mb9: '(♭9)' };
   const NAMES = ['C', 'D♭', 'D', 'E♭', 'E', 'F', 'G♭', 'G', 'A♭', 'A', 'B♭', 'B'];
 
   // Four-bar loops, one chord a bar, as [semitones above the tonic, chord type].
@@ -1402,17 +1404,20 @@
   // Regional styles: the same lo-fi, with the place's scale, chords, tempo, swing, beat and way of playing,
   // on the same instruments (they suggest which). Each is optional; anything left out is the plain lounge.
   //   scale: the melody's notes (and the taps'), above the key; { bright, dark } when the mood changes them
+  //   onTonic: the scale again, as the melody plays it over the key's own chord (flamenco's raised third)
   //   bright, dark: four-bar loops as above (either one serves both moods when the other is missing)
   //   tempo: [slowest, fastest], swing: 0 (straight) to 1
   //   kicks: kick patterns to pick from; snare: the backbeat's steps ('' for none); perc: { drum: pattern },
   //     upper case for an accent; drums are the lounge's kit: hat, openhat, snare, ghost, rim, shaker
   //   comp: how the keys play the chords: 'skank' (reggae's off-beat stabs), 'bossa' (the guitar's syncopation),
-  //     'marcato' (tango's four even chords), 'roll' (each note a little after the last, like a strum)
+  //     'marcato' (tango's four even chords), 'roll' (each note a little after the last, like a strum),
+  //     'rumba' (the guitar's down and up strums on rumba's 3 3 2, twice a bar)
   //   inst: the suggested sounds, { keys, lead, bass }, from the menus
   //   phrases: recorded one-bar phrases, { bpm, perc, gtr }, each optional: perc, a set of percussion bars that
   //     plays in the grooves in place of the snare, hats and perc pattern (at the song's tempo, a little faster or
   //     slower than bpm); gtr, a set of chord bars (one zone note per chord, 40 plus its semitones above the key)
   //     that plays every bar in place of the keys, and as they were played at bpm in key, the song keeps both
+  //     (no style uses gtr now: Seville's recorded bars each had a rhythm and stray notes of their own)
   //   key: a fixed key
   const MAJ = [0, 2, 4, 7, 9], MIN = [0, 3, 5, 7, 10];
   const STYLES = {
@@ -1424,10 +1429,12 @@
     galicia: { scale: MAJ, tempo: [66, 74], swing: 0,
       bright: [[[0, 'add9'], [10, 'add9'], [0, 'add9'], [7, 'sus']], [[0, 'add9'], [5, 'add9'], [7, 'sus'], [0, 'add9']]],
       kicks: ['x.....x.........'], perc: { rim: '..x..x..x..x..x.' }, inst: { keys: 'piano', lead: 'nylon', bass: 'upright' } },
-    flamenco: { scale: [0, 1, 4, 5, 7], tempo: [78, 92], swing: 0.1, comp: 'roll',
-      bright: [[[5, 'm7'], [3, '7'], [1, 'maj7'], [0, '7b9']], [[0, '7b9'], [1, 'maj7'], [0, '7b9'], [1, 'maj7']]],
-      kicks: ['x.....x...x.....'], perc: { rim: '...x..x...x.x...' }, inst: { keys: 'piano', lead: 'nylon', bass: 'upright' },
-      key: 4, phrases: { bpm: 62, perc: 'sevperc', gtr: 'sevgtr' } }, // E, as the recorded cadence Am G F E
+    // E Phrygian: the Andalusian cadence Am G F E, or E F G F, on a guitar strummed as a slow rumba. The melody
+    // moves by step in the mode (F down to E is its sound) and takes G sharp only over the E chord.
+    flamenco: { scale: [0, 1, 3, 5, 7, 8, 10], onTonic: [0, 1, 4, 5, 7, 8, 10], tempo: [60, 70], swing: 0, comp: 'rumba',
+      bright: [[[5, 'm'], [3, 'M'], [1, 'maj7'], [0, 'Mb9']], [[0, 'Mb9'], [1, 'maj7'], [3, 'M'], [1, 'maj7']]],
+      kicks: ['x.......x.......'], inst: { keys: 'nylon', lead: 'nylon', bass: 'upright' },
+      key: 4, phrases: { bpm: 62, perc: 'sevperc' } }, // cajón, palmas and castanets
     rioja: { scale: MAJ, tempo: [74, 86], swing: 0.15, comp: 'roll',
       bright: [[[0, 'maj7'], [5, 'maj7'], [7, '7'], [0, 'maj7']]], dark: [[[0, 'm7'], [5, 'm7'], [7, '7'], [0, 'm7']]],
       perc: { rim: 'x.....x.....x...' }, inst: { keys: 'piano', lead: 'nylon', bass: 'upright' } },
@@ -1599,8 +1606,8 @@
     return phrase.concat(answer);
   }
 
-  function leadNote(song, deg) {
-    const sc = song.scale || PENT[song.dark ? 'dark' : 'bright'];
+  function leadNote(song, deg, chord) {
+    const sc = (chord && chord.root === song.key && STYLES[song.style]?.onTonic) || song.scale || PENT[song.dark ? 'dark' : 'bright'];
     const base = 57 + ((song.key - 9) % 12 + 12) % 12; // the tonic between A3 and G#4
     return base + sc[deg % sc.length] + 12 * Math.floor(deg / sc.length);
   }
@@ -1619,6 +1626,9 @@
     const groove = s.name === 'A' || s.name === 'outro';
     const style = STYLES[song.style] || {};
     const ph = style.phrases;
+    // what the players choose (the keys' pattern, the bass's second note) is drawn for the bar's place in the
+    // four-bar loop, not for the bar, so the loop comes round the same each time, as a lo-fi loop does
+    const loop = rng(hash(song.seed, 60000 + (((n - FORM[0][1]) % 4) + 4) % 4));
 
     // Keys: in the grooves a style's way or a lo-fi comp, elsewhere a held chord; a style's recorded guitar
     // plays this part instead, every bar
@@ -1631,24 +1641,29 @@
         skank: [[4, 2, 0.9], [12, 2, 0.9]].concat(busy > 0.5 ? [[6, 1, 0.5], [14, 1, 0.5]] : []),
         bossa: [[0, 3, 1], [3, 3, 0.75], [6, 4, 0.85], [10, 2, 0.7], [12, 4, 0.8]],
         marcato: [[0, 3, 1], [4, 3, 0.75], [8, 3, 0.9], [12, 3, 0.75]],
+        // down strums on 3 3 2 (the thumb's accents), soft up strums of the top strings between them
+        rumba: [[0, 3, 1], [3, 2, 0.5, 'up'], [6, 2, 0.9], [8, 3, 0.75], [11, 2, 0.5, 'up'], [14, 2, 0.85]],
       };
       const roll = r();
-      const comp = groove ? ways[style.comp] || comps[Math.min(2, Math.floor(roll * (1 + busy * 2.5)))] : comps[0];
-      const spread = style.comp === 'roll' ? 0.035 : 0.014;
-      for (const [st, du, vm] of comp)
-        voicing.forEach((note, i) => add('keys', st, note, 0.5 * vm * (0.9 + 0.2 * r()), du, { off: i * spread }));
+      const comp = groove ? ways[style.comp] || comps[Math.min(2, Math.floor(loop() * (1 + busy * 2.5)))] : comps[0];
+      // a strum is quick in the groove; alone (the intro and the breakdown) the rumba guitar spreads its chord
+      const spread = style.comp === 'roll' ? 0.035 : style.comp === 'rumba' ? (groove ? 0.012 : 0.06) : 0.014;
+      for (const [st, du, vm, dir] of comp)
+        (dir ? voicing.slice(-3).reverse() : voicing)
+          .forEach((note, i) => add('keys', st, note, 0.5 * vm * (0.9 + 0.2 * r()), du, { off: i * spread }));
     }
 
     if (groove) {
       const bn = bassNote(chord.root);
       add('bass', 0, bn, 0.9, 7);
-      if (r() < 0.35 + busy * 0.45) add('bass', pick(r, [7, 10]), r() < 0.5 ? bn : (bn + 7 > 47 ? bn - 5 : bn + 7), 0.65, 4);
+      if (loop() < 0.35 + busy * 0.45) add('bass', pick(loop, [7, 10]), loop() < 0.5 ? bn : (bn + 7 > 47 ? bn - 5 : bn + 7), 0.65, 4);
 
       const kick = song.kick.A;
       for (let i = 0; i < 16; i++) if (kick[i] === 'x') add('kick', i, 0, i === 0 ? 1 : 0.85, 4);
       if (ph?.perc) { // one recorded percussion bar per section, steady, as the snare and hats
         const sec = rng(hash(song.seed, 90000 + s.id * 7 + s.cycle * 131));
-        add(ph.perc, 0, null, 0.7, 16, { phrase: ph.bpm, take: Math.floor(sec() * 1e6) });
+        // 0.5: at 0.7 the recorded bar was the loudest part, 3.6 dB over the keys (tools/lounge-check.js's levels)
+        add(ph.perc, 0, null, 0.5, 16, { phrase: ph.bpm, take: Math.floor(sec() * 1e6) });
       } else {
         if (style.snare === undefined) { add('snare', 4, 0, 0.95, 4); add('snare', 12, 0, 1, 4); }
         else for (const i of style.snare.split(' ').filter(Boolean)) add('snare', +i, 0, 0.95, 4);
@@ -1666,7 +1681,7 @@
       const at = ((s.name === 'A' ? s.bar - 4 : s.bar) % 4) * 16, lift = s.name === 'A' && s.bar >= 12 ? 1 : 0;
       for (const m of motif(song)) {
         if (m.step < at || m.step >= at + 16) continue;
-        add('lead', m.step - at, leadNote(song, m.deg + lift), (s.name === 'break' ? 0.35 : 0.45) + 0.15 * r(), m.dur);
+        add('lead', m.step - at, leadNote(song, m.deg + lift, chord), (s.name === 'break' ? 0.35 : 0.45) + 0.15 * r(), m.dur);
       }
     }
 
@@ -6135,6 +6150,7 @@ ANCdCQ==
        * Debug URL parameters (they can be combined with &):
        *   ?alt=-10           fake sun altitude in degrees
        *   ?wx=rain           fake weather: clear partly cloudy fog rain thunder snow; &i=0.9 sets its intensity
+       *   ?loungemb=60       how many MB of decoded Lo-fi Lounge recordings to keep (loungeBudget)
        *   ?layout=rows       or columns
        *   ?alarm=Good morning  show an alarm message now; &style=trucks|march|planes picks its look
        *   ?fest=Name         show a festival banner plane now, in every clock (it crosses every 30 s)
@@ -9391,7 +9407,7 @@ ANCdCQ==
       };
       let CONFIG = structuredClone(DEFAULT_CONFIG);
       // the version shown in LICENSE; android/app/build.gradle.kts has the same versionName (a test checks it)
-      const APP_VERSION = "1.8.1";
+      const APP_VERSION = "1.8.2";
       const PARAMS = new URLSearchParams(location.search); // debug parameters, see the comment at the top of the script
 
       // ==== Time helpers ====
@@ -25385,11 +25401,42 @@ ANCdCQ==
           loungeSets.set(name, job);
           job.catch(() => loungeSets.delete(name)); // tried again with the next song
         }
-        return loungeSets.get(name);
+        const job = loungeSets.get(name);
+        loungeSets.delete(name), loungeSets.set(name, job); // the set used last is last, for loungeTrim
+        return job;
+      }
+      // How many MB of decoded recordings the page keeps (a set is 1 to 19 MB at 48 kHz, all of them 250): by the
+      // device's memory where the browser tells it (Chrome and the Android WebView), else little on a phone or a
+      // tablet, and least on an iPhone or iPad before iOS 15, where Safari closes a page that grows. ?loungemb=N
+      // sets it for a test.
+      function loungeBudget() {
+        if (PARAMS.has("loungemb")) return +PARAMS.get("loungemb");
+        const ua = navigator.userAgent,
+          gb = navigator.deviceMemory,
+          ios = /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
+        if (gb) return gb >= 8 ? 400 : gb >= 4 ? 160 : 80;
+        if (ios) return +(ua.match(/OS (\d+)_/)?.[1] || 15) < 15 ? 50 : 100;
+        return /Android|Mobile|Tablet|TV/.test(ua) ? 80 : 250;
+      }
+      // Forgets the sets used longest ago until the rest fit the budget; a set a song still plays is never
+      // forgotten, so a song's own sets may go over it. A forgotten set is decoded again when a song next needs it.
+      async function loungeTrim() {
+        const size = new Map();
+        for (const [name, job] of [...loungeSets])
+          size.set(name, await job.then((zones) => zones.reduce((s, z) => s + z.buf.length * z.buf.numberOfChannels * 4, 0), () => 0));
+        const used = new Set(music.songs.flatMap((s) => Object.keys(s.sets || {})));
+        let total = [...size.values()].reduce((a, b) => a + b, 0);
+        for (const name of [...loungeSets.keys()]) {
+          if (total <= loungeBudget() * 1e6) break;
+          if (used.has(name) || !size.has(name)) continue;
+          loungeSets.delete(name);
+          total -= size.get(name);
+        }
+        return total;
       }
       const LOUNGE_PARTS = [ // the Lounge's menus: [knob, label, default, choices as [value, name]]
         // ("" is "by the place": the city's style picks, or the Lounge's default where there is none)
-        ["lkeys", "Keys", "rhodes", [["", "by the place"], ["rhodes", "Rhodes"], ["epiano", "FM piano"], ["piano", "piano"], ["harp", "harp"], ["zither", "zither"]]],
+        ["lkeys", "Keys", "rhodes", [["", "by the place"], ["rhodes", "Rhodes"], ["epiano", "FM piano"], ["piano", "piano"], ["nylon", "guitar"], ["harp", "harp"], ["zither", "zither"]]],
         ["llead", "Melody", "vibes", [["", "by the place"], ["vibes", "vibes"], ["piano", "piano"], ["nylon", "guitar"], ["rhodes", "Rhodes"],
           ["recorder", "recorder"], ["marimba", "marimba"]]],
         ["lbass", "Bass", "bass", [["", "by the place"], ["bass", "electric"], ["upright", "upright"]]],
@@ -25465,9 +25512,11 @@ ANCdCQ==
       const AMB_SEG = 16, AMB_XF = 2;
       function loungePlaces(sheet, seed, len) {
         const r = LOUNGE.rng(LOUNGE.hash(seed, 77000)),
-          beds = [["ambcrowd", 0.55 * sheet.crowd], ["ambtraffic", 0.3 * sheet.crowd], ["ambrain", 0.75 * sheet.rain],
-            ["ambsea", sheet.sea ? 0.5 : 0], ["ambwind", sheet.wind > 0.15 ? 0.5 * sheet.wind : 0],
-            ["ambbirds", 0.45 * sheet.birds], ["ambcrickets", 0.4 * sheet.crickets]].filter(([, g]) => g > 0.02),
+          // a bed is a background: a song plays at about -18 dB and one bed here at about -37; with four at once
+          // (voices, traffic, birds, wind) they were 10 dB under the music, so each sits 4 dB lower than it first did
+          beds = [["ambcrowd", 0.35 * sheet.crowd], ["ambtraffic", 0.18 * sheet.crowd], ["ambrain", 0.55 * sheet.rain],
+            ["ambsea", sheet.sea ? 0.32 : 0], ["ambwind", sheet.wind > 0.15 ? 0.32 * sheet.wind : 0],
+            ["ambbirds", 0.3 * sheet.birds], ["ambcrickets", 0.26 * sheet.crickets]].filter(([, g]) => g > 0.02),
           out = [];
         for (const [set, gain] of beds)
           for (let t = -r() * AMB_SEG, take = Math.floor(r() * 64); t < len; t += AMB_SEG - AMB_XF) {
@@ -25478,8 +25527,8 @@ ANCdCQ==
           for (let t = 4 + r() * every; t < len - 8; t += every * (0.5 + r()))
             out.push([set, Math.floor(r() * 64), t, gain * (0.6 + r() * 0.4), 0.95 + r() * 0.1]);
         };
-        if (sheet.trains) events("ambtrain", 75, 0.55);
-        if (sheet.thunder) events("ambthunder", 25, 0.7);
+        if (sheet.trains) events("ambtrain", 75, 0.35); // the trains' files are 4 dB louder than the beds'
+        if (sheet.thunder) events("ambthunder", 25, 0.45);
         return { sets: [...new Set(out.map((p) => p[0]))], pieces: out };
       }
       class LoungeSong {
@@ -25513,6 +25562,7 @@ ANCdCQ==
               this.place = new LOFI.Player(ctx, musicIn(), { ...sheet, placesOnly: true, crackle: 0,
                 bars: Math.ceil((this.end - at) / (16 * 15 / sheet.bpm)) }, at, fade, {});
             this.ready = true;
+            loungeTrim();
             this.schedule(ctx.currentTime + lookahead());
           });
           const comp = new DynamicsCompressorNode(ctx, { threshold: -18, ratio: 3, attack: 0.01, release: 0.25 }),

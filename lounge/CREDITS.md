@@ -22,6 +22,9 @@ sevperc and sevgtr, Seville's one-bar flamenco phrases (cajón, palmas and casta
 and E), were generated for this project with ACE-Step 1.5 (https://github.com/ACE-Step/ACE-Step-1.5, MIT licence),
 separated with Demucs (htdemucs, MIT) and cut at 62 BPM, mono at 22050 Hz.
 
+Since version 1.8.2 the songs no longer play sevgtr: each of its bars had a rhythm and some notes of its own, so
+Seville's guitar is written note by note and played on the nylon guitar. The files are kept.
+
 celtperc (bodhrán, cut at 71 BPM), japperc (soft taiko and wood, 68 BPM) and bossperc (pandeiro, 70 BPM) were made the
 same way.
 

@@ -820,6 +820,46 @@ test("the four ideas play in both engines: lofi.c knows their calls, and all fou
   }
 });
 
+// Lo-fi Lounge's own writer (script#lounge): what every song keeps, and Seville's flamenco
+const LOUNGE = vm.runInNewContext(html.match(/<script id="lounge">([\s\S]*?)<\/script>/)[1] + "\nLOUNGE");
+const loungeBars = (song) => {
+  let prev = null;
+  return Array.from({ length: LOUNGE.FORM_LEN }, (_, n) => {
+    const b = LOUNGE.bar(song, n, 0.5, prev);
+    prev = b.voicing;
+    return b;
+  });
+};
+test("a Lounge groove comes round the same: the keys and the bass repeat every four bars", () => {
+  for (const style of [undefined, "flamenco", "bossa", "celtic"])
+    for (const seed of SEEDS.slice(0, 20)) {
+      const bars = loungeBars(LOUNGE.makeSong(seed, 0.6, style)),
+        // the keys' rhythm and the bass line (the keys' voicing still settles downwards over the first rounds)
+        shape = (b) => JSON.stringify(b.events.filter((e) => e.part === "keys" || e.part === "bass").map((e) => [e.part, e.step, e.part === "bass" && e.note, e.dur])),
+        groove = bars.filter((b) => b.section.name === "A" && b.section.id === 1);
+      for (let i = 4; i < groove.length; i++) assert.strictEqual(shape(groove[i]), shape(groove[i - 4]), `${style} ${seed} bar ${i}`);
+    }
+});
+test("Lounge flamenco is a guitar in E Phrygian: the cadence down to E, rumba strums, G sharp only over E", () => {
+  for (const seed of SEEDS.slice(0, 60)) {
+    const song = LOUNGE.makeSong(seed, 0.6, "flamenco"),
+      bars = loungeBars(song),
+      roots = bars.filter((b) => b.section.name === "A").slice(0, 4).map((b) => b.chord.root).join(" ");
+    assert.strictEqual(song.key, 4);
+    assert.ok(song.tempo >= 62 && song.tempo <= 68, "tempo " + song.tempo); // near the recorded cajón's 62
+    assert.ok(["9 7 5 4", "4 5 7 5"].includes(roots), roots); // Am G F E, or E F G F
+    for (const b of bars) {
+      const keys = b.events.filter((e) => e.part === "keys"), lead = b.events.filter((e) => e.part === "lead");
+      assert.ok(!b.events.some((e) => e.part === "sevgtr"));
+      if (b.section.name === "A") // six strums, on rumba's 3 3 2 twice
+        assert.deepStrictEqual([...new Set(keys.map((e) => e.step))], [0, 3, 6, 8, 11, 14]);
+      // every note in E Phrygian, the third raised (G sharp) only over the E chord, where G natural rests
+      const mode = b.chord.root === 4 ? [4, 5, 8, 9, 11, 0, 2] : [4, 5, 7, 9, 11, 0, 2];
+      for (const e of lead) assert.ok(mode.includes(e.note % 12), `lead ${e.note} over ${b.chord.label}`);
+      for (const e of keys) assert.ok([4, 5, 7, 8, 9, 11, 0, 2].includes(e.note % 12), `chord note ${e.note}`);
+    }
+  }
+});
 test("the page's version (shown in LICENSE) matches the Android app's versionName", () => {
   const gradle = fs.readFileSync(path.join(__dirname, "..", "android", "app", "build.gradle.kts"), "utf8");
   assert.strictEqual(html.match(/const APP_VERSION = "([^"]+)"/)[1], gradle.match(/versionName = "([^"]+)"/)[1]);

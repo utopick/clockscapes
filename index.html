@@ -63059,10 +63059,9 @@ ANCdCQ==
             ["ambbirds", 0.45 * sheet.birds], ["ambcrickets", 0.4 * sheet.crickets]].filter(([, g]) => g > 0.02),
           out = [];
         for (const [set, gain] of beds)
-          for (let t = -r() * AMB_SEG, last = -1; t < len; t += AMB_SEG - AMB_XF) {
-            let take = Math.floor(r() * 64);
-            if (take === last) take++;
-            out.push([set, (last = take), t, gain, 0.97 + r() * 0.06]);
+          for (let t = -r() * AMB_SEG, take = Math.floor(r() * 64); t < len; t += AMB_SEG - AMB_XF) {
+            take += 1 + Math.floor(r() * 2); // one or two on: with 3 or 4 takes a set, never the same one twice running
+            out.push([set, take, t, gain, 0.97 + r() * 0.06]);
           }
         const events = (set, every, gain) => {
           for (let t = 4 + r() * every; t < len - 8; t += every * (0.5 + r()))

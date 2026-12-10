@@ -860,6 +860,33 @@ test("Lounge flamenco is a guitar in E Phrygian: the cadence down to E, rumba st
     }
   }
 });
+// how much of a style's melody (by length) sits a half step above a note of the bar's chord, the sound of a wrong note
+const loungeRub = (style, mood) => {
+  let rub = 0, total = 0;
+  for (const seed of SEEDS.slice(0, 40)) {
+    const song = LOUNGE.makeSong(seed, mood, style);
+    for (const b of loungeBars(song)) {
+      const tones = LOUNGE.TYPES[b.chord.type].map((x) => (b.chord.root + x) % 12);
+      for (const e of b.events.filter((e) => e.part === "lead")) {
+        total += e.dur;
+        if (!tones.includes(e.note % 12) && tones.includes((e.note + 11) % 12)) rub += e.dur;
+      }
+    }
+  }
+  return rub / total;
+};
+test("a Lounge melody fits its chords: few notes a half step above a chord's note, in every style and mood", () => {
+  for (const style of [undefined, ...Object.keys(LOUNGE.STYLES)])
+    for (const mood of [0.65, 0.35]) {
+      // the harmonic minor styles keep their flat sixth over the tonic and flat ninth over the dominant
+      // (a quarter elsewhere: bossa, Mexico and cumbia at night lean on the dominant's sharp ninth)
+      const own = ["balkan", "slavic", "tango"].includes(style) ? 0.3 : 0.25;
+      assert.ok(loungeRub(style, mood) <= own, `${style} at mood ${mood}: ${loungeRub(style, mood).toFixed(2)}`);
+    }
+  // the six that were wrong (a major melody over minor chords and the other way round, chords outside the mode)
+  for (const [style, mood] of [["victorian", 0.35], ["rioja", 0.35], ["afrobeat", 0.65], ["persian", 0.35], ["hijaz", 0.65], ["fado", 0.35]])
+    assert.ok(loungeRub(style, mood) <= 0.15, `${style}: ${loungeRub(style, mood).toFixed(2)}`);
+});
 test("the page's version (shown in LICENSE) matches the Android app's versionName", () => {
   const gradle = fs.readFileSync(path.join(__dirname, "..", "android", "app", "build.gradle.kts"), "utf8");
   assert.strictEqual(html.match(/const APP_VERSION = "([^"]+)"/)[1], gradle.match(/versionName = "([^"]+)"/)[1]);

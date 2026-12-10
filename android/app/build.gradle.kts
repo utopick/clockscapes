@@ -57,8 +57,8 @@ android {
         applicationId = "io.github.utopick.clockscapes"
         minSdk = 26
         targetSdk = 36
-        versionCode = 18
-        versionName = "1.8.2"
+        versionCode = 19
+        versionName = "1.8.3"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
